@@ -505,8 +505,7 @@ export class Analysis {
     }
   }
 
-  async install() {
-    const repair = this.status?.engine === 'error' && !['katagoPath', 'model', 'configPath'].some(key => this.defaults[key]);
+  async install(repair = false) {
     const result = await api(repair ? 'setup?repair=1' : 'setup', { method: 'POST' });
     await this.connection.refresh();
     return result;

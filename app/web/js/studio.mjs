@@ -578,7 +578,8 @@ function renderEngine(snapshot, result) {
   indicator.lastElementChild.textContent = {
     offline: 'KataGo offline', missing: 'KataGo missing', starting: 'KataGo starting', ready: analysis.online ? 'KataGo ready' : 'Connecting to KataGo', error: 'KataGo error',
   }[state] ?? 'KataGo offline';
-  indicator.title = [status?.message, status?.katagoVersion, status?.backend, status?.model].filter(Boolean).join(' · ');
+  const backend = { opencl: 'OpenCL', cuda: 'CUDA', cpu: 'CPU', eigen: 'Eigen', metal: 'Metal' }[status?.backend];
+  indicator.title = [status?.message, status?.katagoVersion, backend, status?.model].filter(Boolean).join(' · ');
   const setup = status?.setup;
   $('install').hidden = state !== 'missing';
   $('install').disabled = Boolean(setup?.running || installing);
@@ -1052,6 +1053,13 @@ function searchForward(predicate) {
   else toast('No later matching node on this line.');
 }
 
+async function installEngine(repair) {
+  installing = true;
+  repaint();
+  try { await analysis.install(repair); }
+  finally { installing = false; repaint(); }
+}
+
 const actions = {
   new: newGameDialog,
   open: () => $('file-picker').click(),
@@ -1212,12 +1220,8 @@ const actions = {
   }),
   undo: () => shift(() => { if (game().undo()) resetBoardInteraction(); }),
   redo: () => shift(() => { if (game().redo()) resetBoardInteraction(); }),
-  setup: async () => {
-    installing = true;
-    repaint();
-    try { await analysis.install(); }
-    finally { installing = false; repaint(); }
-  },
+  setup: () => installEngine(false),
+  'repair-engine': () => installEngine(true),
   live: () => {
     if (!analysis.ready && !analysis.live) { toast('KataGo is unavailable.'); return; }
     analysis.live = !analysis.live;

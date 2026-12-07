@@ -62,8 +62,14 @@ function loadSettings() {
 async function atomicWrite(file, content, { beforeReplace, noReplace = false } = {}) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.${randomUUID()}.tmp`;
+  const existing = noReplace || process.platform === 'win32' ? null : await fsp.lstat(file).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  const mode = existing?.isFile() ? existing.mode & 0o777 : undefined;
   try {
-    await fsp.writeFile(temp, content, { flag: 'wx' });
+    await fsp.writeFile(temp, content, { flag: 'wx', mode: mode === undefined ? 0o666 : mode & 0o600 });
+    if (mode !== undefined) await fsp.chmod(temp, mode);
     await beforeReplace?.();
     if (noReplace) await fsp.link(temp, file);
     else await fsp.rename(temp, file);
