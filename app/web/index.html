@@ -1,0 +1,206 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3eb">
+  <title>GoBan Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./css/studio.css">
+  <script type="module" src="./js/studio.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>GoBan <b>Studio</b></span></div>
+    <div class="file-actions">
+      <button data-action="new" title="New game (Ctrl+N)">New</button>
+      <button data-action="open" title="Open an SGF file (Ctrl+O)">Open</button>
+      <button data-action="save" title="Save SGF (Ctrl+S)">Save</button>
+      <details class="menu" id="file-menu">
+        <summary title="More file actions">File <span aria-hidden="true">⌄</span></summary>
+        <div class="popup">
+          <button data-action="open-text">Open SGF text or URL</button>
+          <button data-action="open-path">Open from disk path</button>
+          <button data-action="save-as" title="Save as (Ctrl+Shift+S)">Save As</button>
+          <button data-action="merge-games">Merge games into collection</button>
+          <button data-action="save-collection">Download all games</button>
+          <button data-action="copy-sgf">Copy SGF</button>
+          <div class="menu-divider"></div>
+          <button data-action="export-png">Export board as PNG</button>
+          <button data-action="export-svg">Export board as SVG</button>
+          <button data-action="print" title="Print board (Ctrl+P)">Print board</button>
+        </div>
+      </details>
+    </div>
+    <div class="tab-area">
+      <div id="tabs" role="tablist" aria-label="Open games"></div>
+      <button class="add-tab" data-action="new" title="New game (Ctrl+N)" aria-label="New game">+</button>
+    </div>
+    <div class="top-end">
+      <span id="engine-status" class="engine-status"><i></i><span>KataGo offline</span></span>
+      <button data-action="setup" id="install" hidden>Install KataGo</button>
+      <button data-action="settings" class="icon-button" title="Settings" aria-label="Settings">⚙</button>
+    </div>
+  </header>
+  <div id="setup-progress" class="setup-progress" hidden><progress max="1" value="0"></progress><span></span></div>
+  <p id="storage-warning" role="alert" hidden></p>
+  <p id="save-warning" role="status" hidden>Downloaded copy may not have been saved.</p>
+  <main id="workspace">
+    <section class="board-column" aria-label="Game board" id="board-panel" role="tabpanel">
+      <div class="board-toolbar">
+        <div class="tool-group" id="edit-tools" aria-label="Board editing tools">
+          <button data-tool="play" data-key="V" title="Play stones (V)" aria-label="Play stones">✦</button>
+          <button data-tool="AB" data-key="B" title="Add black setup stones (B)" aria-label="Add black setup stones"><i class="stone black"></i> Black</button>
+          <button data-tool="AW" data-key="W" title="Add white setup stones (W)" aria-label="Add white setup stones"><i class="stone white"></i> White</button>
+          <button data-tool="AE" data-key="E" title="Erase setup stones (E)" aria-label="Erase setup stones">⌫ Erase</button>
+          <label class="markup-label"><span class="sr-only">Markup tool</span><select id="markup" title="Select a markup tool">
+            <option value="">Markup</option><option value="TR">△ Triangle</option><option value="SQ">□ Square</option>
+            <option value="CR">○ Circle</option><option value="MA">× Cross</option><option value="letters">A Letter label</option>
+            <option value="numbers">1 Number label</option><option value="SL">▣ Selected</option><option value="DD">◌ Dim</option>
+            <option value="AR">↗ Arrow</option><option value="LN">╱ Line</option><option value="TB">▪ Black territory</option>
+            <option value="TW">▫ White territory</option>
+          </select></label>
+        </div>
+        <div class="tool-group toolbar-end">
+          <button data-action="pass" title="Pass (P)">Pass</button>
+          <button data-action="score" title="Score mode (S)">Score</button>
+          <details class="menu">
+            <summary title="More game actions">Game <span aria-hidden="true">⌄</span></summary>
+            <div class="popup">
+              <button data-action="info">Game info</button>
+              <button data-action="estimate-score" aria-pressed="false" title="Estimate score (X)">Estimate score</button>
+              <button data-action="player">Set player to move</button>
+              <button data-action="resign">Enter result or resignation</button>
+              <button data-action="undo" title="Undo (Ctrl+Z)">Undo</button>
+              <button data-action="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+              <button data-action="help" title="Keyboard shortcuts (?)">Keyboard shortcuts</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div id="board-stage">
+        <div id="board-wrap">
+          <canvas id="board" tabindex="0" aria-label="Go board" aria-describedby="board-help"></canvas>
+          <div id="board-tooltip" class="tooltip" hidden></div>
+        </div>
+        <p id="board-help" class="sr-only">Press Shift and an arrow key to select an intersection. Press Enter to use the active tool.</p>
+      </div>
+      <div id="estimate-status" role="status" hidden></div>
+      <div id="score-panel" hidden>
+        <label>Scoring <select id="score-method"><option value="japanese">Japanese</option><option value="chinese">Chinese</option></select></label>
+        <span id="score-result"></span><button data-action="write-result">Write result</button>
+      </div>
+    </section>
+
+    <aside class="sidebar" aria-label="Game details">
+      <div class="players">
+        <div class="player"><i class="stone black"></i><div><span class="player-name" id="black-name">Black</span><small id="black-rank" hidden></small><small class="player-time" id="black-time" hidden></small></div><span id="black-captures" class="capture" title="Captured white stones">0</span></div>
+        <div class="player"><i class="stone white"></i><div><span class="player-name" id="white-name">White</span><small id="white-rank" hidden></small><small class="player-time" id="white-time" hidden></small></div><span id="white-captures" class="capture" title="Captured black stones">0</span></div>
+        <button id="info-button" data-action="info" class="icon-button" aria-label="Edit game info" title="Edit game info">ⓘ</button>
+      </div>
+      <section class="tree-section" aria-label="Game tree">
+        <div class="panel-head">
+          <h2>Game tree</h2>
+          <button id="toggle-tree" data-action="toggle-tree" aria-controls="tree-scroll" aria-expanded="true">Hide tree</button>
+          <details class="menu">
+            <summary title="Variation actions" aria-label="Variation actions">•••</summary>
+            <div class="popup">
+              <button data-action="variation-up">Move variation up</button>
+              <button data-action="variation-down">Move variation down</button>
+              <button data-action="promote">Promote to main line</button>
+              <button data-action="named-nodes">Named nodes…</button>
+              <div class="menu-divider"></div>
+              <button data-action="cut-branch">Cut branch</button>
+              <button data-action="copy-branch">Copy branch</button>
+              <button data-action="paste-branch">Paste branch</button>
+              <button data-action="remove-node">Remove node, keep children</button>
+              <button data-action="delete-branch" title="Delete branch (Delete)">Delete branch</button>
+            </div>
+          </details>
+        </div>
+        <div id="tree-scroll"><div id="tree"></div></div>
+        <div class="navigator" aria-label="Move navigation">
+          <button data-action="first" aria-label="First node" title="First node (Home)">|‹</button>
+          <button data-action="minus10" aria-label="Back ten moves" title="Back ten moves (Page Up)">−10</button>
+          <button data-action="previous" aria-label="Previous node" title="Previous node (←)">‹</button>
+          <button data-action="jump" aria-label="Jump to move number" title="Jump to move number (G)" id="jump-number">0</button>
+          <button data-action="next" aria-label="Next node" title="Next node (→)">›</button>
+          <button data-action="plus10" aria-label="Forward ten moves" title="Forward ten moves (Page Down)">+10</button>
+          <button data-action="last" aria-label="Last node" title="Last node (End)">›|</button>
+        </div>
+        <div class="secondary-nav">
+          <button data-action="prev-var" title="Previous variation (↑)">↑ Variation</button>
+          <button data-action="next-var" title="Next variation (↓)">↓ Variation</button>
+          <button data-action="branch-point" title="Previous branch point ([)">Fork</button>
+          <button data-action="next-comment" title="Next comment (])">Comment ›</button>
+        </div>
+      </section>
+      <div id="tree-splitter" role="separator" aria-label="Resize game tree" aria-controls="tree-scroll"
+        aria-orientation="horizontal" tabindex="0"></div>
+      <section class="inspector">
+        <div class="inspector-tabs" role="tablist" aria-label="Node inspector">
+          <button role="tab" id="comments-tab" data-inspector="comments" aria-controls="comments-panel">Comments</button>
+          <button role="tab" id="review-tab" data-inspector="review" aria-controls="review-panel">AI review</button>
+        </div>
+        <div id="comments-panel" role="tabpanel" aria-labelledby="comments-tab">
+          <input id="node-name" aria-label="Node name" placeholder="Node name">
+          <textarea id="comment" spellcheck="true" placeholder="Add a comment for this node…" aria-label="Node comment"></textarea>
+          <div class="comment-actions"><button data-action="annotations">Annotations</button><span id="annotation-summary"></span></div>
+        </div>
+        <div id="review-panel" role="tabpanel" aria-labelledby="review-tab" hidden>
+          <div id="review-progress"></div>
+          <p id="swing-caption" hidden>Biggest win-rate swings from the reviewed line</p>
+          <div id="swing-list"></div>
+        </div>
+      </section>
+    </aside>
+
+    <section class="analysis-panel" aria-label="KataGo analysis">
+      <div id="graph-splitter" role="separator" aria-label="Resize analysis graph" aria-controls="graph-wrap"
+        aria-orientation="horizontal" tabindex="0"></div>
+      <div class="analysis-top">
+        <div id="board-meta">
+          <span id="move-label">Start</span>
+          <span id="turn-label"></span>
+          <span id="board-size">19 × 19</span>
+          <span id="tool-status" aria-live="polite"></span>
+        </div>
+        <div class="analysis-actions">
+          <button id="live" data-action="live" title="Start or stop live analysis (A)">Start analysis</button>
+          <button id="review" data-action="review">Review game</button>
+          <button id="ownership" data-action="ownership" title="Toggle the ownership heatmap">Ownership</button>
+          <select id="graph-mode" aria-label="Graph metric"><option value="winrate">Win rate</option><option value="scoreLead">Score lead</option></select>
+        </div>
+        <div id="evaluation" class="evaluation">
+          <div id="winrate-bar" aria-hidden="true"><i></i></div>
+          <div id="winrate-label">
+            <span><i class="stone black" aria-hidden="true"></i>Black <b id="black-winrate">—</b></span>
+            <span><i class="stone white" aria-hidden="true"></i>White <b id="white-winrate">—</b></span>
+          </div>
+          <span id="lead-label" aria-label="Score lead">—</span>
+          <button id="explore-variation" data-action="explore-variation" hidden>Explore PV</button>
+        </div>
+      </div>
+      <p id="analysis-notice" role="status" hidden></p>
+      <div id="engine-error" hidden>
+        <p id="engine-error-message" role="alert"></p>
+        <button id="repair-engine" data-action="setup">Reinstall/Repair KataGo</button>
+        <button data-action="settings">Open settings</button>
+      </div>
+      <div id="graph-wrap">
+        <canvas id="graph" tabindex="0" aria-label="Analysis graph. Use the left and right arrow keys to navigate moves."></canvas>
+        <span id="graph-empty">Start KataGo analysis to see evaluations.</span>
+        <span id="graph-fork" hidden>Variation fork</span>
+        <div id="graph-tooltip" class="tooltip" hidden></div>
+      </div>
+    </section>
+  </main>
+
+  <input id="file-picker" type="file" accept=".sgf,.sgfs,application/x-go-sgf,text/plain" multiple hidden>
+  <dialog id="dialog" aria-labelledby="dialog-title"><form id="dialog-form" method="dialog"><header><h2 id="dialog-title"></h2><button value="cancel" formnovalidate aria-label="Close dialog" title="Close">×</button></header>
+    <div id="dialog-fields"></div><footer><button value="cancel" formnovalidate>Cancel</button><button id="dialog-submit" class="primary" value="apply">Apply</button></footer>
+  </form></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <div id="drop-overlay" hidden><strong>Drop SGF files to open</strong></div>
+</body>
+</html>
