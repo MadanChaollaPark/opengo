@@ -30,8 +30,8 @@ README.md
 ## Backend ⇄ Frontend contract (both sides MUST follow exactly)
 Server listens on `127.0.0.1:7171` (env `PORT` overrides). All JSON.
 
-- `GET /api/status` → `{ engine: "missing"|"starting"|"ready"|"error", message, katagoVersion, model, backend:"opencl"|"cuda"|"cpu"|"eigen", setup: {running:bool, progress:0..1, stage:string} }`
-- `POST /api/setup` → starts download/setup in background. Progress via status / SSE.
+- `GET /api/status` → `{ engine: "missing"|"starting"|"ready"|"error", message, katagoVersion, model, backend:"opencl"|"cuda"|"cpu"|"eigen"|"metal", setup: {running:bool, progress:0..1, stage:string} }`
+- `POST /api/setup` → starts download/setup in background. Pass `?repair=1` to run repair even when KataGo is ready. Progress via status / SSE.
 - `GET /api/settings`, `PUT /api/settings` → `{ maxVisits, maxTime, numThreads, model, katagoPath, configPath, rules default, ... }`
 - `POST /api/analyze` body:
   ```json

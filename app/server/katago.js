@@ -137,7 +137,8 @@ class KataGo extends EventEmitter {
     stdout.on('line', line => this.onLine(process, line));
     stderr.on('line', line => {
       process.diagnostics = (process.diagnostics + line + '\n').slice(-4000);
-      const identified = line.match(/(?:using|initializing)\s+(opencl|cuda|eigen)/i)?.[1];
+      const identified = (line.match(/(?:using|initializing)\s+(opencl|cuda|eigen|metal)/i)?.[1] ??
+        line.match(/^(metal) backend\b/i)?.[1]);
       if (identified) process.backend = identified.toLowerCase();
       if (!process.started && !process.stopping && /performing autotuning|beginning gpu tuning|^tuning /i.test(line)) {
         this.status('starting', 'KataGo is tuning OpenCL. The first launch may take several minutes.');

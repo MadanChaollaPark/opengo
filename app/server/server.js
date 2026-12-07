@@ -2,17 +2,22 @@
 
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const { realpath: { native: nativeRealpath } } = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
-const { APP_DIR, InputError, loadSettings, validateSettings, saveSettings, atomicWrite, engineSettings } = require('./config');
+const { promisify } = require('node:util');
+const config = require('./config');
+const { APP_DIR, InputError, loadSettings, validateSettings, saveSettings, atomicWrite } = config;
 const { KataGo, toKataGoQuery, clientId } = require('./katago');
-const { setup } = require('./setup');
+const engineSetup = require('./setup');
 const { fetchSgf, ImportError } = require('./fetch-sgf');
 
 const WEB_DIR = path.join(APP_DIR, 'web');
+// Darwin's native realpath restores the spelling stored on the filesystem.
+const realpath = process.platform === 'darwin' ? promisify(nativeRealpath) : fs.realpath;
 const JSON_LIMIT = 4 * 1024 * 1024;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -140,7 +145,7 @@ async function staticFile(req, res, url) {
 }
 
 async function homePath(raw, { file = false, creating = false } = {}) {
-  const home = await fs.realpath(os.homedir());
+  const home = await realpath(os.homedir());
   if (!raw && file) throw new InputError('An SGF file path is required.');
   if (raw?.includes('\0') || (process.platform === 'win32' && raw && /:/.test(raw.replace(/^[a-z]:/i, '')))) {
     throw new InputError('Invalid file path.');
@@ -150,19 +155,28 @@ async function homePath(raw, { file = false, creating = false } = {}) {
   if (file && path.extname(target).toLowerCase() !== '.sgf') {
     throw new InputError('Choose a file with an .sgf extension.');
   }
-  const existing = await fs.realpath(creating ? path.dirname(target) : target);
+  const existing = await realpath(creating ? path.dirname(target) : target);
   const resolved = creating ? path.join(existing, path.basename(target)) : existing;
   if (!within(home, resolved)) throw new HttpError(403, 'File access is limited to your home directory.');
   if (file && path.extname(resolved).toLowerCase() !== '.sgf') {
     throw new InputError('Choose a file with an .sgf extension.');
   }
-  if (creating) {
-    const entry = await fs.lstat(resolved).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    if (entry && !entry.isFile()) throw new InputError('The save destination must be a regular SGF file.');
-  }
   return { home, resolved };
+}
+
+async function saveDestination(file) {
+  try {
+    const entry = await fs.lstat(file);
+    if (entry.isFile()) {
+      if (process.platform !== 'darwin') return file;
+      const existing = await realpath(file);
+      if (path.dirname(existing) === path.dirname(file) && /\.sgf$/i.test(existing)) return existing;
+    }
+    throw new InputError('The save destination must be a regular SGF file.');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return file;
+  }
 }
 
 async function handleFiles(req, res, url, writes) {
@@ -181,11 +195,15 @@ async function handleFiles(req, res, url, writes) {
     if (saving) {
       const body = await readJson(req);
       if (typeof body?.sgf !== 'string') throw new InputError('Provide the SGF contents in the sgf field.');
-      const { resolved } = await homePath(raw, { file: true, creating: true });
-      const pathKey = diskPathKey(resolved);
+      const { resolved: target } = await homePath(raw, { file: true, creating: true });
+      // Queue by canonical directory on macOS so case and normalization aliases
+      // share a lock even before the destination has a name on disk.
+      const lockKey = diskPathKey(process.platform === 'darwin' ? path.dirname(target) : target);
       const match = req.headers['if-match'];
       const onlyCreate = req.headers['if-none-match'] === '*';
-      const operation = (writes.get(pathKey) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const operation = (writes.get(lockKey) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        const resolved = await saveDestination(target);
+        const pathKey = diskPathKey(resolved);
         const readCurrent = () => diskFile(resolved).catch(error => {
           if (error.code !== 'ENOENT') throw error;
           return null;
@@ -214,11 +232,12 @@ async function handleFiles(req, res, url, writes) {
         }
         const etag = contentTag(createHash('sha256').update(body.sgf, 'utf8'));
         const info = await fs.stat(resolved);
-        return json(res, 200, { ok: true, path: resolved, pathKey, etag, mtime: info.mtimeMs });
+        const saved = process.platform === 'darwin' ? await realpath(resolved) : resolved;
+        return json(res, 200, { ok: true, path: saved, pathKey: diskPathKey(saved), etag, mtime: info.mtimeMs });
       });
-      writes.set(pathKey, operation);
+      writes.set(lockKey, operation);
       try { return await operation; }
-      finally { if (writes.get(pathKey) === operation) writes.delete(pathKey); }
+      finally { if (writes.get(lockKey) === operation) writes.delete(lockKey); }
     }
     const { resolved } = await homePath(raw, { file: true });
     return json(res, 200, { path: resolved, pathKey: diskPathKey(resolved), name: path.basename(resolved), ...await diskFile(resolved, true) });
@@ -260,7 +279,7 @@ function createServer() {
 
   function startEngine() {
     try {
-      const options = engineSettings(settings);
+      const options = config.engineSettings(settings);
       if (options) {
         update({ katagoVersion: options.version, model: path.basename(options.model), backend: options.backend,
           setup: { running: false, progress: 1, stage: 'Installed' } });
@@ -277,7 +296,7 @@ function createServer() {
 
   function startSetup(repair = false) {
     if (setupRun || shuttingDown) return;
-    if (status.engine === 'ready') {
+    if (!repair && status.engine === 'ready') {
       update({ setup: { running: false, progress: 1, stage: 'Installed' } });
       return;
     }
@@ -285,18 +304,23 @@ function createServer() {
       setup: { running: true, progress: 0, stage: 'Preparing' } });
     let nextUpdate = 0;
     let lastStage;
-    setupRun = setup(({ stage, progress, bytes, total, detail }) => {
-      if (stage === lastStage && Date.now() < nextUpdate && progress < 1) return;
-      nextUpdate = Date.now() + 125;
-      lastStage = stage;
-      const transferred = total ? ` (${(bytes / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MiB)` : '';
-      const message = stage.includes('fallback') || stage.startsWith('OpenCL unavailable')
-        ? stage + (detail ? ' ' + detail : transferred) : stage + transferred;
-      update({ message, setup: { running: true, progress, stage } });
-    }, setupAbort.signal, { repair }).then(() => {
+    const beforeSetup = repair ? mutation.then(() => engine.stop()) : Promise.resolve();
+    if (repair) mutation = beforeSetup.catch(() => {});
+    setupRun = beforeSetup.then(() => {
+      setupAbort.signal.throwIfAborted();
+      return engineSetup.setup(({ stage, progress, bytes, total, detail }) => {
+        if (stage === lastStage && Date.now() < nextUpdate && progress < 1) return;
+        nextUpdate = Date.now() + 125;
+        lastStage = stage;
+        const transferred = total ? ` (${(bytes / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MiB)` : '';
+        const message = stage.includes('fallback') || stage.startsWith('OpenCL unavailable')
+          ? stage + (detail ? ' ' + detail : transferred) : stage + transferred;
+        update({ message, setup: { running: true, progress, stage } });
+      }, setupAbort.signal, { repair });
+    }).then(() => {
       const operation = mutation.then(async () => {
         if (shuttingDown) return;
-        await engine.stop();
+        if (!repair) await engine.stop();
         if (!shuttingDown) {
           update({ setup: { running: false, progress: 1, stage: 'Installed' } });
           startEngine();
@@ -356,7 +380,7 @@ function createServer() {
             const operation = mutation.then(async () => {
               const next = { ...settings, ...change };
               const restart = ['katagoPath', 'model', 'configPath', 'numThreads'].some(key => settings[key] !== next[key]);
-              if (restart) engineSettings(next);
+              if (restart) config.engineSettings(next);
               await saveSettings(next);
               settings = next;
               if (restart) {

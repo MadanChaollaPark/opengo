@@ -4,14 +4,15 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { spawn, execFile } = require('node:child_process');
+const childProcess = require('node:child_process');
 const { promisify } = require('node:util');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const readline = require('node:readline');
 const { ENGINE_DIR, INSTALL_FILE, DEFAULTS, atomicWrite, installedEngine } = require('./config');
 
-const run = promisify(execFile);
+const run = promisify(childProcess.execFile);
+const VERSION_TIMEOUT = process.platform === 'darwin' ? 60000 : 15000;
 const VERSION = '1.18.1';
 const MODEL = 'kata1-b18c384nbt-s9996604416-d4316597426.bin.gz';
 const MODEL_URL = 'https://media.katagotraining.org/uploaded/networks/models/kata1/' + MODEL;
@@ -80,13 +81,19 @@ function analysisConfig(backend, largeBoards) {
   ].join('\n');
 }
 
-function identify(executable, signal) {
-  return run(executable, ['version'], { windowsHide: true, timeout: 15000, signal }).then(({ stdout }) => {
-    const version = stdout.match(/KataGo v([^\s]+)/i)?.[1];
-    if (!version) throw new Error(`Could not identify KataGo at ${executable}.`);
-    const backend = stdout.match(/Using (OpenCL|CUDA|Eigen|Metal)/i)?.[1].toLowerCase();
-    return { version, backend: backend === 'metal' ? 'cpu' : (backend || 'cpu') };
+async function identify(executable, signal) {
+  const { stdout } = await promisify(childProcess.execFile)(executable, ['version'], {
+    windowsHide: true, timeout: VERSION_TIMEOUT, killSignal: 'SIGKILL', signal,
+  }).catch(error => {
+    if (error.killed && error.code === null && error.signal === 'SIGKILL' && !signal?.aborted) {
+      throw new Error(`KataGo version probe timed out after ${VERSION_TIMEOUT / 1000} seconds: ${executable}`, { cause: error });
+    }
+    throw error;
   });
+  const version = stdout.match(/KataGo v([^\s]+)/i)?.[1];
+  if (!version) throw new Error(`Could not identify KataGo at ${executable}.`);
+  const backend = stdout.match(/Using (OpenCL|CUDA|Eigen|Metal)/i)?.[1].toLowerCase();
+  return { version, backend: backend || 'cpu' };
 }
 
 async function extractArchive(archive, directory, signal) {
@@ -110,7 +117,7 @@ async function extractArchive(archive, directory, signal) {
 
 function probe(executable, config, model, onTune, signal) {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, ['analysis', '-config', config, '-model', model],
+    const child = childProcess.spawn(executable, ['analysis', '-config', config, '-model', model],
       { cwd: ENGINE_DIR, windowsHide: true, signal });
     const stderr = readline.createInterface({ input: child.stderr });
     const stdout = readline.createInterface({ input: child.stdout });
@@ -288,4 +295,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { setup };
+module.exports = { setup, identify };

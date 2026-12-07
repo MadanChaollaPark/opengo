@@ -9,7 +9,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { KataGo, toKataGoQuery } = require('../server/katago');
-const { DEFAULTS } = require('../server/config');
+const { DEFAULTS, atomicWrite } = require('../server/config');
 const { createServer } = require('../server/server');
 
 test('local disk open preserves Shift_JIS bytes and saves decoded text as UTF-8', async t => {
@@ -212,7 +212,7 @@ test('a malformed final turn is reported as an error and the remaining query is 
 });
 
 test('an external edit during the ETag check and a late create both return conflict', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'goban-conflict-test-'));
+  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'goban-conflict-test-')));
   const file = path.join(directory, 'race.sgf');
   const create = path.join(directory, 'new.sgf');
   t.mock.method(os, 'homedir', () => directory);
@@ -249,4 +249,54 @@ test('an external edit during the ETag check and a late create both return confl
   });
   assert.equal((await put('new.sgf', { 'If-None-Match': '*' })).status, 409);
   assert.equal(await fs.readFile(create, 'utf8'), external);
+});
+
+test('file aliases share a path key and serialize on a case-insensitive filesystem', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'goban-case-test-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  await fs.writeFile(path.join(directory, 'Game.sgf'), '(;C[original])');
+  try {
+    await fs.stat(path.join(directory, 'game.sgf'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return t.skip('The fixture filesystem is case-sensitive.');
+  }
+  t.mock.method(os, 'homedir', () => directory);
+  const app = createServer();
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const url = name => `http://127.0.0.1:${app.server.address().port}/api/file?path=${name}`;
+  const [original, alias] = await Promise.all(['Game.sgf', 'game.sgf'].map(async name => (await fetch(url(name))).json()));
+  assert.equal(alias.pathKey, original.pathKey);
+  const put = (name, headers) => fetch(url(name), { method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ sgf: `(;C[${name}])` }) });
+  const writes = await Promise.all(['Game.sgf', 'game.sgf'].map(name => put(name, { 'If-Match': original.etag })));
+  assert.deepEqual(writes.map(response => response.status).sort(), [200, 409]);
+  for (const response of writes) assert.equal((await response.json()).pathKey, original.pathKey);
+  const creates = await Promise.all(['New.sgf', 'new.sgf'].map(name => put(name, { 'If-None-Match': '*' })));
+  assert.deepEqual(creates.map(response => response.status).sort(), [200, 409]);
+  const [first, second] = await Promise.all(creates.map(response => response.json()));
+  assert.equal(first.pathKey, second.pathKey);
+});
+
+test('atomic replacement preserves file permissions', { skip: process.platform === 'win32' }, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'goban-mode-test-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'private.sgf');
+  await fs.writeFile(file, '(;C[original])', { mode: 0o600 });
+  await atomicWrite(file, '(;C[saved])');
+  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  assert.equal(await fs.readFile(file, 'utf8'), '(;C[saved])');
+});
+
+test('startup recognizes Metal even if an older installation recorded CPU', async t => {
+  const child = new MockChild();
+  const engine = new KataGo(() => child);
+  t.after(() => engine.stop());
+  engine.start({ executable: 'fake-katago', model: 'fake-network', config: 'fake-config', numThreads: 4, backend: 'cpu' });
+  const ready = once(engine, 'status');
+  child.stderr.write('Metal backend 0: GPU mode - using MPSGraph (GPU)\n');
+  child.emitLine({ id: 'version', version: '1.18.2' });
+  assert.equal((await ready)[0].backend, 'metal');
 });
