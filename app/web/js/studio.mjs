@@ -14,6 +14,7 @@ import { api } from './engine.mjs';
 import { PandanetView } from './pandanet.mjs';
 import { OgsView } from './ogs-view.mjs';
 import { PlayOkView } from './playok-view.mjs';
+import { KgsView } from './kgs-view.mjs';
 import { runAutomatch, serverNames } from './automatch.mjs';
 import { analysisConfig, bestMoves, beforeMoveResult, appendReviewComments, biggestSwings, effectiveKomi, komiNotice } from './review.mjs';
 import { Analysis } from './analysis-ui.mjs';
@@ -1087,6 +1088,7 @@ function openOnlineReview(sgf, filename, color) {
 const pandanet = new PandanetView(openOnlineReview);
 const ogs = new OgsView($('ogs'), openOnlineReview);
 const playok = new PlayOkView($('playok'), openOnlineReview);
+const kgs = new KgsView($('kgs'), openOnlineReview);
 
 function showOnline(provider) {
   if (provider === onlineProvider) return;
@@ -1103,6 +1105,7 @@ function showOnline(provider) {
   pandanet.show(provider === 'pandanet');
   ogs.show(provider === 'ogs');
   playok.show(provider === 'playok');
+  kgs.show(provider === 'kgs');
   if (!provider) repaint();
 }
 
@@ -1167,6 +1170,7 @@ const actions = {
   'online-pandanet': () => showOnline('pandanet'),
   'online-ogs': () => showOnline('ogs'),
   'online-playok': () => showOnline('playok'),
+  'online-kgs': () => showOnline('kgs'),
   new: newGameDialog,
   open: () => $('file-picker').click(),
   'open-text': () => dialog('Open SGF text or URL', [field('SGF or URL', 'source', { type: 'textarea', required: '', placeholder: '(;FF[4]GM[1]SZ[19]…)' })], 'Open game', data => openText(data.source)),
@@ -1685,7 +1689,7 @@ resize.observe($('graph-wrap'));
 resize.observe($('tree-scroll'));
 window.addEventListener('resize', repaint);
 const onlineUrl = new URLSearchParams(window.location.search);
-if (['pandanet', 'ogs', 'playok'].includes(onlineUrl.get('server'))) showOnline(onlineUrl.get('server'));
+if (Object.hasOwn(serverNames, onlineUrl.get('server'))) showOnline(onlineUrl.get('server'));
 else if (onlineUrl.get('pandanet') === '1') showOnline('pandanet');
 if (onlineUrl.get('server') === 'ogs' && onlineUrl.has('state') && (onlineUrl.has('code') || onlineUrl.has('error'))) {
   const state = onlineUrl.get('state');

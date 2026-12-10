@@ -7,6 +7,7 @@ const signedIn = {
   pandanet: { status: 'online', matchPresets: [{ id: 2 }] },
   ogs: { status: 'online', user: { id: 1 } },
   playok: { status: 'online', user: { name: 'Guest' }, tables: [] },
+  kgs: { status: 'offline' },
 };
 
 async function testSearch(react, callbacks = {}, overrides = {}) {
@@ -101,6 +102,20 @@ test('canceling safely leaves a waiting PlayOK table and surfaces a late Pandane
   assert.deepEqual(result.late, ['pandanet']);
   assert.ok(result.actions.some(([name, action]) => name === 'playok' && action === 'leave'));
   assert.ok(result.actions.some(([name, action]) => name === 'ogs' && action === 'cancelAutomatch'));
+});
+
+test('a signed-in KGS account can win dashboard Automatch', async () => {
+  const result = await testSearch((provider, body, states) => {
+    nativeQueues(provider, body, states);
+    if (provider === 'kgs' && !body && states.kgs.search) {
+      states.kgs.search = null;
+      states.kgs.target = 51;
+      states.kgs.game = { id: 51, ownColor: 'W', phase: 'playing' };
+    }
+  }, {}, { kgs: { status: 'online', user: { name: 'KgsPlayer', rank: '3k' } } });
+  assert.deepEqual(result.matches, ['kgs']);
+  assert.ok(result.actions.some(([name, action]) => name === 'ogs' && action === 'cancelAutomatch'));
+  assert.ok(result.actions.some(([name, action]) => name === 'pandanet' && action === 'cancelAutomatch'));
 });
 
 test('an existing manual queue is left alone', async () => {

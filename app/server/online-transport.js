@@ -21,17 +21,18 @@ class ServiceHttp {
     this.cookies = new Map();
   }
 
-  async request(path, { method = 'GET', json, form, headers } = {}) {
+  async request(path, { method = 'GET', json, form, headers, timeout = 10000, signal } = {}) {
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin) throw new OnlineError('Invalid service URL.', 400);
     const params = new Headers(headers);
     if (this.cookies.size) params.set('Cookie', [...this.cookies].map(([name, value]) => name + '=' + value).join('; '));
     if (json !== undefined) params.set('Content-Type', 'application/json');
     if (form !== undefined) params.set('Content-Type', 'application/x-www-form-urlencoded');
+    const limit = AbortSignal.timeout(timeout);
     let response;
     try {
       response = await this.fetch(url, { method, headers: params, redirect: 'manual',
-        signal: AbortSignal.timeout(10000),
+        signal: signal ? AbortSignal.any([limit, signal]) : limit,
         body: json !== undefined ? JSON.stringify(json) : form === undefined ? undefined : new URLSearchParams(form),
       });
     } catch {

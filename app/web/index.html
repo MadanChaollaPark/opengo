@@ -55,6 +55,7 @@
     <button type="button" data-action="online-pandanet" aria-pressed="false">Pandanet</button>
     <button type="button" data-action="online-ogs" aria-pressed="false">Online Go Server</button>
     <button type="button" data-action="online-playok" aria-pressed="false">PlayOK</button>
+    <button type="button" data-action="online-kgs" aria-pressed="false">KGS</button>
   </nav>
   <main id="pandanet" hidden aria-labelledby="pandanet-title">
     <header class="pandanet-heading">
@@ -352,6 +353,76 @@
             <div data-role="chat" role="log"></div>
             <form data-form="chat">
               <label>Message<input name="message" maxlength="400" required></label>
+              <button type="submit">Send to game</button>
+            </form>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+  <main id="kgs" class="online-provider" hidden aria-labelledby="kgs-title">
+    <header class="pandanet-heading">
+      <div><h1 id="kgs-title">KGS Go Server</h1><p data-role="status" role="status">Sign in to KGS.</p></div>
+      <a href="https://shin.gokgs.com" target="_blank" rel="noopener noreferrer">Open KGS website</a>
+    </header>
+    <p data-role="error" class="online-error" role="alert" hidden></p>
+    <section class="pandanet-card online-signin" data-role="signin" aria-label="KGS sign-in">
+      <form data-form="login">
+        <div class="pandanet-fields">
+          <label>KGS username<input name="username" autocomplete="username" autocapitalize="off" maxlength="10" required></label>
+          <label>KGS password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        </div>
+        <div class="pandanet-actions">
+          <button type="submit" class="pandanet-primary">Sign in</button>
+          <a href="https://www.gokgs.com/register/" target="_blank" rel="noopener noreferrer">Create a KGS account</a>
+        </div>
+      </form>
+    </section>
+    <div class="pandanet-layout" data-role="lobby" hidden>
+      <section class="pandanet-card online-lobby">
+        <div class="pandanet-card-heading"><h2>Live games</h2><button type="button" data-command="logout">Sign out</button></div>
+        <form data-form="automatch">
+          <label data-role="estimate">Estimated rank<input name="estimate" placeholder="15k" maxlength="3" pattern="(?:[1-9]|[12][0-9]|30)k"></label>
+          <div class="pandanet-actions">
+            <button type="submit" class="pandanet-primary">Enter Automatch</button>
+            <button type="button" data-command="cancelAutomatch" hidden>Cancel search</button>
+          </div>
+        </form>
+        <form data-form="open">
+          <label>KGS game number<input name="id" type="number" min="1" max="2147483647" required></label>
+          <button type="submit">Open game</button>
+        </form>
+        <div data-role="list" class="pandanet-list" aria-label="Live KGS games"></div>
+      </section>
+      <section class="pandanet-card online-board-card" aria-label="KGS game board">
+        <div class="pandanet-card-heading"><h2 data-role="game-title">Game board</h2></div>
+        <p data-role="empty">Choose a game to watch, or enter Automatch to play.</p>
+        <div data-role="board-panel" hidden>
+          <div class="pandanet-players">
+            <div><i class="stone black"></i><strong data-role="black"></strong><small data-role="black-clock"></small></div>
+            <div><i class="stone white"></i><strong data-role="white"></strong><small data-role="white-clock"></small></div>
+          </div>
+          <p data-role="turn" role="status"></p>
+          <canvas data-role="board" aria-label="KGS board" tabindex="0"></canvas>
+          <div class="pandanet-actions" data-role="watch" hidden>
+            <label>Observed move<input type="range" data-role="watch-move" min="0" max="0" value="0"></label>
+            <button type="button" data-role="watch-live">Jump to live</button>
+          </div>
+          <div class="pandanet-actions" data-role="controls" hidden>
+            <button type="button" data-command="pass">Pass</button>
+            <button type="button" data-command="done" hidden>Confirm score</button>
+            <button type="button" data-command="undo">Request undo</button>
+            <button type="button" data-command="resign">Resign</button>
+          </div>
+          <div class="pandanet-actions" data-role="review" hidden>
+            <button type="button" class="pandanet-primary" data-command="review">Review finished game in Studio</button>
+            <button type="button" data-command="download">Download SGF</button>
+          </div>
+          <details class="online-chat">
+            <summary>Game chat</summary>
+            <div data-role="chat" role="log"></div>
+            <form data-form="chat">
+              <label>Message<input name="message" maxlength="1000" required></label>
               <button type="submit">Send to game</button>
             </form>
           </details>

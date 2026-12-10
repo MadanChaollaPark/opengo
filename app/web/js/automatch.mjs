@@ -1,6 +1,6 @@
 import { api } from './engine.mjs';
 
-export const serverNames = { pandanet: 'Pandanet', ogs: 'Online Go Server', playok: 'PlayOK' };
+export const serverNames = { pandanet: 'Pandanet', ogs: 'Online Go Server', playok: 'PlayOK', kgs: 'KGS Go Server' };
 const servers = Object.keys(serverNames);
 const activeGame = state => Boolean(state.game?.ownColor && ['loading', 'playing', 'scoring'].includes(state.game.phase));
 
@@ -77,11 +77,15 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       status(provider, 'sign in to search');
       return;
     }
+    if (provider === 'kgs' && !initial.user.rank && !initial.estimate) {
+      status(provider, 'set your rank estimate on the KGS tab');
+      return;
+    }
     const isPandanet = provider === 'pandanet';
     const existingGameId = isPandanet ? initial.game?.id : initial.target;
     const matched = state => isPandanet
       ? state.search?.phase === 'found' || (state.game?.id !== existingGameId && activeGame(state))
-      : state.target !== existingGameId && (activeGame(state) || state.message === 'OGS found an opponent.');
+      : state.target !== existingGameId && (activeGame(state) || (provider === 'ogs' && state.message === 'OGS found an opponent.'));
     let entered = false;
     try {
       let options = { size: 19, speed: 'live', rankDiff: 4 };
@@ -90,7 +94,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
         options = { preset: state.matchPresets[0].id, weaker: 4, stronger: 4, rated: false };
       }
       if (search.aborted) return;
-      let state = await send(provider, 'automatch', options);
+      let state = await send(provider, 'automatch', provider === 'kgs' ? {} : options);
       entered = true;
       pending.set(provider, ['cancelAutomatch']);
       status(provider, 'searching');

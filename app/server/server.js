@@ -18,6 +18,7 @@ const { PandanetSession, PandanetError } = require('./pandanet');
 const { OnlineError } = require('./online-transport');
 const { OgsSession } = require('./ogs');
 const { PlayOkSession } = require('./playok');
+const { KgsSession } = require('./kgs');
 
 const WEB_DIR = path.join(APP_DIR, 'web');
 // Darwin's native realpath restores the spelling stored on the filesystem.
@@ -250,7 +251,7 @@ async function handleFiles(req, res, url, writes) {
 }
 
 function createServer({
-  pandanet = new PandanetSession(), ogs = new OgsSession(), playok = new PlayOkSession(),
+  pandanet = new PandanetSession(), ogs = new OgsSession(), playok = new PlayOkSession(), kgs = new KgsSession(),
 } = {}) {
   let settings = loadSettings();
   let mutation = Promise.resolve();
@@ -385,6 +386,13 @@ function createServer({
             return json(res, 200, playok.snapshot());
           }
           break;
+        case '/api/kgs':
+          if (method === 'GET') return json(res, 200, kgs.snapshot());
+          if (method === 'POST') {
+            await kgs.action(await readJson(req));
+            return json(res, 200, kgs.snapshot());
+          }
+          break;
         case '/api/status':
           if (method === 'GET') return json(res, 200, status);
           break;
@@ -485,6 +493,7 @@ function createServer({
     pandanet.disconnect();
     ogs.disconnect();
     playok.disconnect();
+    const closeKgs = kgs.close();
     clearInterval(heartbeat);
     for (const client of connections) client.end();
     const drained = new Promise(resolve => server.close(resolve));
@@ -494,6 +503,7 @@ function createServer({
     await mutation;
     await setupRun;
     await engine.stop();
+    await closeKgs;
     await drained;
   }
 
