@@ -97,7 +97,7 @@ class KgsSession {
       void this.listen(connection);
       await this.post(connection, { type: 'GLOBAL_LIST_JOIN_REQUEST', list: 'ACTIVES' });
     } catch (error) {
-      if (this.connection === connection) this.disconnect(error.message);
+      if (this.connection === connection) this.disconnect('');
       throw error;
     }
   }

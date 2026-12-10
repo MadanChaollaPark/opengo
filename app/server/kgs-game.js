@@ -1,6 +1,9 @@
 'use strict';
 
-const player = (value, fallback = '') => ({ name: value?.name ?? fallback, rank: value?.rank ?? '' });
+const player = (value, fallback = '') => ({
+  name: value?.name ?? fallback,
+  rank: value?.rank && !['?', '-'].includes(value.rank) ? value.rank : '',
+});
 const sameName = (a, b) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 const color = role => role === 'white' ? 'W' : 'B';
 const types = new Set(['free', 'ranked', 'tournament', 'teaching', 'demonstration', 'review']);
