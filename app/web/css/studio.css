@@ -242,7 +242,7 @@ dialog footer { justify-content: end; border-top: 1px solid var(--line); }
 }
 @media print {
   body, #workspace, .board-column, #board-stage { display: block; height: auto; background: white; }
-  .topbar, .board-toolbar, .sidebar, .analysis-actions, .evaluation, #graph-wrap, #graph-splitter, #analysis-notice, #engine-error, #score-panel, #estimate-status, .setup-progress, #storage-warning, #save-warning, .tooltip, #toast { display: none !important; }
+  .topbar, .board-toolbar, .sidebar, .analysis-actions, .evaluation, #graph-wrap, #graph-splitter, #analysis-notice, #engine-error, #score-panel, #estimate-status, .setup-progress, #storage-warning, #save-warning, #automatch-panel, .tooltip, #toast { display: none !important; }
   #board-stage { padding: 0; text-align: center; }
   #board-wrap { display: inline-block; width: min(100%, 17cm); box-shadow: none; }
   #board { width: 100% !important; height: auto !important; print-color-adjust: exact; }
@@ -250,3 +250,111 @@ dialog footer { justify-content: end; border-top: 1px solid var(--line); }
   #board-meta { justify-content: center; background: white; color: black; }
   #tool-status { display: none; }
 }
+
+#pandanet, .online-provider { width: min(100%, 1440px); margin: 0 auto; padding: clamp(12px, 2.6vw, 32px); }
+.online-open .topbar > :is(.file-actions, .tab-area) { display: none; }
+.online-open #automatch-toggle { margin-inline-start: auto; }
+#automatch-toggle { border-color: var(--line); color: var(--green-ink); }
+#automatch-panel {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--well); font-size: 13px;
+}
+#automatch-games button { border-color: var(--line); }
+@media (max-width: 650px) {
+  #automatch-toggle, #online-toggle { padding-inline: 4px; font-size: 12px; }
+}
+#online-toggle[aria-expanded="true"], #online-servers button[aria-pressed="true"], #pandanet button[aria-pressed="true"] {
+  color: var(--green); border-color: var(--green); background: var(--paper);
+}
+#online-servers {
+  display: flex; gap: 6px; flex-wrap: wrap; padding: 9px clamp(12px, 2.6vw, 32px) 0;
+  margin: 0 auto; width: min(100%, 1440px);
+}
+.pandanet-heading, .pandanet-card-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.pandanet-heading { margin-bottom: 16px; }
+.pandanet-heading h1 { font: 400 clamp(25px, 4vw, 38px) Georgia, serif; margin: 0; }
+.pandanet-heading p, .pandanet-card p { margin: 6px 0; color: var(--muted); }
+.pandanet-card {
+  min-width: 0; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: clamp(12px, 2vw, 20px);
+}
+.pandanet-card h2 { margin: 0; font-size: 17px; }
+.pandanet-card h3 { margin: 0; font-size: 14px; }
+.pandanet-layout {
+  display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 24px); align-items: start;
+}
+#pandanet-signin { max-width: 620px; }
+#pandanet form, #pandanet .pandanet-lobby > section, #pandanet-resume, #pandanet-offers {
+  display: grid; gap: 10px;
+}
+#pandanet label:not(.pandanet-consent) { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+#pandanet input:not([type="checkbox"]), #pandanet select {
+  min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--paper); color: var(--ink); padding: 6px 8px;
+}
+#pandanet .pandanet-consent { font-size: 13px; }
+#pandanet-room-field { margin-bottom: 12px; }
+#pandanet-account-tools > summary { cursor: pointer; }
+#pandanet-account-tools[open] > form { margin-block: 8px; }
+.pandanet-messages { max-height: 125px; overflow: auto; overflow-wrap: anywhere; }
+.pandanet-messages:empty { display: none; }
+.pandanet-messages p { margin: 5px 0; }
+.pandanet-contact { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.pandanet-contact p { margin: 0 0 6px; }
+.pandanet-list .pandanet-player-link { padding: 0; border: 0; background: transparent; text-decoration: underline; }
+.online-chat [role="log"] { max-height: 125px; overflow-y: auto; overflow-wrap: anywhere; }
+.online-chat [role="log"] p { margin: 5px 0; }
+#pandanet-game-chat { margin-top: 12px; }
+#pandanet #pandanet-game-message { grid-template-columns: minmax(120px, 1fr) auto; align-items: end; }
+.pandanet-consent input { vertical-align: middle; }
+.pandanet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pandanet-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#pandanet button { min-height: 30px; }
+#pandanet button.pandanet-primary { background: var(--green); color: var(--paper); border-color: var(--green); }
+.pandanet-card-heading, .pandanet-lobby > section, #pandanet-filter-label { margin-bottom: 12px; }
+.pandanet-lobby > section { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#pandanet-filter-label { margin-top: 8px; }
+#pandanet-account { font-size: 12px; color: var(--muted); }
+.pandanet-list { max-height: min(65vh, 520px); overflow: auto; }
+.pandanet-list table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pandanet-list th { text-align: left; font-weight: 600; color: var(--muted); }
+.pandanet-list th, .pandanet-list td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.pandanet-list td:last-child { text-align: right; }
+.pandanet-list small { display: block; color: var(--muted); }
+.pandanet-players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pandanet-players div { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px; }
+.pandanet-players small { grid-column: 2; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pandanet-match #pandanet-turn { min-height: 1.4em; margin: 9px 0; }
+#pandanet-board {
+  display: block; width: min(100%, max(320px, calc(100vh - 252px)));
+  aspect-ratio: 1; height: auto; margin: 0 auto 12px; border-radius: 7px;
+}
+#pandanet-board[data-interactive] { cursor: crosshair; }
+#pandanet-review-actions { margin-top: 10px; }
+#pandanet-error { color: var(--danger, #963d43); }
+@media (max-width: 720px) {
+  .pandanet-layout { grid-template-columns: minmax(0, 1fr); }
+  .pandanet-layout[data-on-board] .pandanet-match { grid-row: 1; }
+  .pandanet-list { max-height: 40vh; }
+}
+.review-focus { display: flex; gap: 7px; align-items: center; margin-bottom: 8px; }
+.online-signin { max-width: 610px; }
+.online-provider form { display: grid; gap: 8px; margin: 0 0 10px; }
+.online-provider h3 { margin: 0; }
+.online-provider label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.online-provider :is(input, select) {
+  min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 5px;
+  padding: 6px 8px; background: var(--paper); color: var(--ink);
+}
+.online-provider .pandanet-primary { background: var(--green); color: var(--paper); }
+.online-provider :is(.pandanet-actions, details) { margin-block: 6px; }
+.online-provider canvas, #pandanet-shared-board {
+  display: block; width: min(100%, max(315px, calc(100vh - 270px))); height: auto; aspect-ratio: 1;
+  margin: 0 auto 10px; border-radius: 7px;
+}
+.online-provider canvas[data-interactive], #pandanet-shared-board[data-interactive] { cursor: crosshair; }
+#pandanet-shared { margin-top: 16px; max-width: 750px; }
+.online-error { color: var(--blunder); }

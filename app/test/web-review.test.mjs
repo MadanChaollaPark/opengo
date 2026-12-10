@@ -4,7 +4,7 @@ import { parseSgf, serializeSgf } from '../web/js/sgf.mjs';
 import { Game, positionSignature } from '../web/js/game.mjs';
 import { BLACK, WHITE } from '../web/js/rules.mjs';
 import { analysisConfig, analysisSegments, appendReviewComments, biggestSwings, candidateLoss, kataGoKomi, komiNotice, lossClass, reviewContext, reviewSwings } from '../web/js/review.mjs';
-import { boardGeometry, boardSvg } from '../web/js/board.mjs';
+import { bindBoardPointer, boardGeometry, boardSvg, placementPreview } from '../web/js/board.mjs';
 import { candidatesFor, pvStones } from '../web/js/analysis-board.mjs';
 
 test('fractional SGF komi and prisoner history are translated only in KataGo queries', () => {
@@ -108,6 +108,41 @@ test('rectangular board geometry and SVG export include editable markup', () => 
   assert.match(svg, /<radialGradient/);
   assert.match(svg, /&lt;&amp;&gt;/);
   assert.match(svg, /<\/svg>$/);
+});
+
+test('the board previews the same intersection that a click plays and clears on exit', () => {
+  const canvas = Object.assign(new EventTarget(), {
+    getBoundingClientRect: () => ({ left: 30, top: 15 }),
+  });
+  const geometry = boardGeometry(19, 19, 600, 600, true);
+  const hovered = [];
+  const clicked = [];
+  bindBoardPointer(canvas, () => geometry, point => hovered.push(point), point => clicked.push(point));
+  const [x, y] = geometry.xy(39);
+  const event = (type, clientX, clientY, pointerType = 'mouse') =>
+    Object.assign(new Event(type), { clientX, clientY, pointerType });
+
+  canvas.dispatchEvent(event('pointerenter', x + 30, y + 15));
+  canvas.dispatchEvent(event('click', x + 30, y + 15));
+  canvas.dispatchEvent(event('pointermove', x + 30, y + 15, 'touch'));
+  canvas.dispatchEvent(event('pointermove', 30, 15));
+  canvas.dispatchEvent(event('pointerleave'));
+  assert.deepEqual(hovered, [39, null, null]);
+  assert.deepEqual(clicked, [39]);
+});
+
+test('a placement preview draws the next stone only on a legal intersection', () => {
+  const [root] = parseSgf('(;SZ[9]AB[ab][ba]PL[W])');
+  const position = new Game(root).position();
+  assert.equal(placementPreview(position, 0), undefined);
+  assert.equal(placementPreview(position, 1), undefined);
+  assert.equal(placementPreview(position, null), undefined);
+  const point = 40;
+  const hover = placementPreview(position, point);
+  assert.equal(hover.color, position.next);
+  assert.equal(position.stones[point], 0);
+  const svg = boardSvg({ position, node: root, settings: { coordinates: true }, hover }, 450, 450);
+  assert.match(svg, /fill="url\(#white\)"[^>]+opacity="0\.58"/);
 });
 
 test('candidate circles hide their labels when the board intersections are too small', () => {

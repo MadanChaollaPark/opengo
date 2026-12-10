@@ -11,9 +11,13 @@ import { calculateScore, influenceEstimate, toggleDead } from './scoring.mjs';
 import { annotationChanges, annotationFields, clockDisplay, isFlagAnnotation, labelsAt, markupProperties, moveAnnotations, positionAnnotations, variationMarkers } from './editing.mjs';
 import { boardDescription, boardGeometry, boardSvg, canvasSurface, drawBoard } from './board.mjs';
 import { api } from './engine.mjs';
-import { analysisConfig, bestMoves, beforeMoveResult, appendReviewComments, effectiveKomi, komiNotice } from './review.mjs';
+import { PandanetView } from './pandanet.mjs';
+import { OgsView } from './ogs-view.mjs';
+import { PlayOkView } from './playok-view.mjs';
+import { runAutomatch, serverNames } from './automatch.mjs';
+import { analysisConfig, bestMoves, beforeMoveResult, appendReviewComments, biggestSwings, effectiveKomi, komiNotice } from './review.mjs';
 import { Analysis } from './analysis-ui.mjs';
-import { drawGraph, graphPositions, graphX, lead, percent, swingChange } from './graph.mjs';
+import { drawGraph, graphPositions, graphWinrate, graphX, lead, percent, swingChange } from './graph.mjs';
 import { commitSession, committedGame, recoverSession, restoreSession, stageSession, withSessionLock } from './session.mjs';
 
 const defaults = { theme: 'light', sound: true, coordinates: true, forceCoordinates: false, moveNumbers: 'none', lastN: 10,
@@ -84,6 +88,7 @@ const narrowScreen = matchMedia('(max-width: 650px)');
 
 const currentTab = () => tabs[active];
 const game = () => currentTab().game;
+const graphMode = () => currentTab().graphMode ?? settings.graphMode;
 const values = value => value === '' || value === undefined ? undefined : [String(value)];
 const metadata = () => gameInfoNode(game().line()) ?? game().root;
 
@@ -108,7 +113,8 @@ function appendTab(root, filename = '', saved = true) {
 
 function tabState(tab, reviewVersion = 0) {
   const metadata = { filename: tab.filename, path: tab.path, pathKey: tab.pathKey, sourcePathKey: tab.sourcePathKey,
-    etag: tab.etag, downloadedUnverified: tab.downloadedUnverified, savedSgf: tab.savedSgf };
+    etag: tab.etag, downloadedUnverified: tab.downloadedUnverified, savedSgf: tab.savedSgf,
+    reviewFocus: tab.reviewFocus, graphMode: tab.graphMode };
   return {
     metadata,
     revision: tab.game.revision,
@@ -524,6 +530,7 @@ function renderInspector(item, snapshot) {
     tabId: currentTab().id,
     ready: analysis.ready,
     previewId: bestPreview?.id,
+    focus: currentTab().reviewFocus,
     onJump: id => {
       bestPreview = null;
       shift(() => item.jump(id));
@@ -602,7 +609,7 @@ function renderEngine(snapshot, result) {
   notice.textContent = komiNotice(analysisConfig(game(), analysis.defaults).komi) || snapshot.record?.notice || '';
   notice.hidden = !notice.textContent;
   $('ownership').setAttribute('aria-pressed', String(settings.ownership));
-  $('graph-mode').value = settings.graphMode;
+  $('graph-mode').value = graphMode();
   const rate = result?.rootInfo?.winrate;
   $('winrate-bar').firstElementChild.style.width = (Number.isFinite(rate) ? Math.min(100, Math.max(0, rate * 100)) : 50) + '%';
   $('black-winrate').textContent = percent(rate);
@@ -629,6 +636,11 @@ function render() {
   const line = item.line();
   if (estimate && estimate.position !== position) clearEstimate();
   const snapshot = analysis.snapshot(item, line);
+  const focus = currentTab().reviewFocus ?? '';
+  $('review-focus').value = focus;
+  if (focus) {
+    snapshot.major = biggestSwings([...snapshot.swings.values()].filter(move => colorCode(move.color) === focus && move.loss > 0));
+  }
   const result = (analysis.live ? analysis.results(item).get(item.current) : undefined) ?? snapshot.results.get(item.current);
   const style = Number(item.root.props.ST?.[0]) || 0;
   const activeCandidates = (analysis.live || inspector === 'review') && !bestPreview && !scoring && tool === 'play' &&
@@ -703,7 +715,7 @@ function render() {
   renderTreeHeight();
   renderInspector(item, snapshot);
   drawCurrentBoard();
-  drawGraph($('graph'), points, snapshot.results, byId.get(item.current), settings.graphMode, snapshot.swings,
+  drawGraph($('graph'), points, snapshot.results, byId.get(item.current), graphMode(), snapshot.swings,
     new Set(snapshot.major.map(swing => swing.id)), graphBranch);
 }
 function addGames(roots, filename = '', disk) {
@@ -1060,7 +1072,101 @@ async function installEngine(repair) {
   finally { installing = false; repaint(); }
 }
 
+let onlineProvider = null;
+let lastProvider = 'pandanet';
+function openOnlineReview(sgf, filename, color) {
+  showOnline(null);
+  addGames(parseSgf(sgf), filename);
+  if (color === 'B' || color === 'W') {
+    currentTab().reviewFocus = color;
+    currentTab().graphMode = color === 'W' ? 'winrateWhite' : 'winrate';
+    scheduleSave();
+  }
+  if (analysis.ready) dispatch('review');
+}
+const pandanet = new PandanetView(openOnlineReview);
+const ogs = new OgsView($('ogs'), openOnlineReview);
+const playok = new PlayOkView($('playok'), openOnlineReview);
+
+function showOnline(provider) {
+  if (provider === onlineProvider) return;
+  onlineProvider = provider;
+  if (provider) lastProvider = provider;
+  $('workspace').hidden = Boolean(provider);
+  $('online-servers').hidden = !provider;
+  $('online-toggle').textContent = provider ? 'Back to Studio' : 'Online play';
+  $('online-toggle').setAttribute('aria-expanded', String(Boolean(provider)));
+  document.body.classList.toggle('online-open', Boolean(provider));
+  for (const button of $('online-servers').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.action === 'online-' + provider));
+  }
+  pandanet.show(provider === 'pandanet');
+  ogs.show(provider === 'ogs');
+  playok.show(provider === 'playok');
+  if (!provider) repaint();
+}
+
+let automatch;
+function automatchStatus(text) {
+  const label = $('automatch-status');
+  if (label.textContent !== text) label.textContent = text;
+  $('automatch-panel').hidden = false;
+}
+
+async function toggleAutomatch() {
+  const button = $('automatch-toggle');
+  if (automatch) {
+    automatch.abort();
+    button.disabled = true;
+    automatchStatus('Canceling searches…');
+    return;
+  }
+
+  automatch = new AbortController();
+  button.textContent = 'Cancel Automatch';
+  $('automatch-games').replaceChildren();
+  automatchStatus('Checking servers…');
+  const lateMatches = new Set();
+  const run = () => runAutomatch({
+    signal: automatch.signal,
+    onStatus: automatchStatus,
+    onMatch(provider) {
+      button.disabled = true;
+      automatchStatus(serverNames[provider] + ' found a game.');
+      showOnline(provider);
+    },
+    onLateMatch(provider) {
+      if (lateMatches.has(provider)) return;
+      lateMatches.add(provider);
+      const link = element('button', { type: 'button' }, 'Open ' + serverNames[provider] + ' game');
+      link.addEventListener('click', () => showOnline(provider));
+      $('automatch-games').append(link);
+      toast('A game started on ' + serverNames[provider] + ' while its search was closing.');
+    },
+  });
+
+  try {
+    if (navigator.locks) {
+      await navigator.locks.request('opengo-automatch', { ifAvailable: true }, async lock => {
+        if (lock) await run();
+        else automatchStatus('Automatch is already running in another OpenGo tab.');
+      });
+    } else await run();
+  } catch (error) {
+    automatchStatus(error.message);
+  } finally {
+    automatch = null;
+    button.textContent = 'Automatch';
+    button.disabled = false;
+  }
+}
+
 const actions = {
+  automatch: toggleAutomatch,
+  online: () => showOnline(onlineProvider ? null : lastProvider),
+  'online-pandanet': () => showOnline('pandanet'),
+  'online-ogs': () => showOnline('ogs'),
+  'online-playok': () => showOnline('playok'),
   new: newGameDialog,
   open: () => $('file-picker').click(),
   'open-text': () => dialog('Open SGF text or URL', [field('SGF or URL', 'source', { type: 'textarea', required: '', placeholder: '(;FF[4]GM[1]SZ[19]…)' })], 'Open game', data => openText(data.source)),
@@ -1274,7 +1380,18 @@ document.addEventListener('click', event => {
 
 $('markup').addEventListener('change', event => chooseTool(event.target.value || 'play'));
 $('score-method').addEventListener('change', event => { scoreMethod = event.target.value; repaint(); });
-$('graph-mode').addEventListener('change', event => { settings.graphMode = event.target.value; scheduleSave(); repaint(); });
+$('graph-mode').addEventListener('change', event => {
+  if (currentTab().graphMode) currentTab().graphMode = event.target.value;
+  else settings.graphMode = event.target.value;
+  scheduleSave();
+  repaint();
+});
+$('review-focus').addEventListener('change', event => {
+  currentTab().reviewFocus = event.target.value;
+  bestPreview = null;
+  scheduleSave();
+  repaint();
+});
 $('file-picker').addEventListener('change', event => {
   const files = [...event.target.files];
   event.target.value = '';
@@ -1431,8 +1548,10 @@ function inspectGraph(event, jump) {
   const position = game().position(node.id);
   const move = moveOf(node, game().size.width, game().size.height);
   const tooltip = $('graph-tooltip');
+  const metric = graphMode();
+  const perspective = metric === 'winrateWhite' ? 'White' : 'Black';
   tooltip.textContent = (position.moveCount ? 'Move ' + position.moveNumber : 'Start') + (move && move.point !== -1 ? ' · ' + toGtp(move.point, game().size.width, game().size.height) : '') +
-    (result ? '\nBlack ' + percent(result.winrate) + ' · ' + lead(result.scoreLead) : '\nNo evaluation') +
+    (result ? '\n' + perspective + ' ' + percent(graphWinrate(result.winrate, metric)) + ' · ' + lead(result.scoreLead) : '\nNo evaluation') +
     (snapshot.swings.has(node.id) ? '\n' + swingChange(snapshot.swings.get(node.id)) + ' for ' + colorName(snapshot.swings.get(node.id).color) : '') +
     (graphBranch === node.id ? '\nVariation forks here' : '');
   tooltip.hidden = false;
@@ -1456,7 +1575,7 @@ const shortcutTools = { v: 'play', b: 'AB', w: 'AW', e: 'AE' };
 const functionTools = { F1: 'play', F2: 'AB', F4: 'TR', F5: 'SQ', F6: 'CR', F7: 'letters', F8: 'numbers' };
 const editable = target => target instanceof HTMLElement && (target.matches('input,textarea,select') || target.isContentEditable);
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || $('dialog').open) return;
+  if (onlineProvider || event.defaultPrevented || $('dialog').open) return;
   if (event.key === 'Escape') {
     for (const menu of document.querySelectorAll('details[open]')) menu.open = false;
     pending = null;
@@ -1525,6 +1644,7 @@ document.addEventListener('keydown', event => {
 });
 
 document.addEventListener('paste', event => {
+  if (onlineProvider) return;
   if (editable(event.target) || $('dialog').open) return;
   const text = event.clipboardData?.getData('text/plain')?.trim();
   if (text && /^\(\s*;/.test(text)) {
@@ -1534,12 +1654,14 @@ document.addEventListener('paste', event => {
 });
 
 document.addEventListener('dragenter', event => {
+  if (onlineProvider) return;
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
   dropDepth++;
   $('drop-overlay').hidden = false;
 });
 document.addEventListener('dragover', event => {
+  if (onlineProvider) return;
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = 'copy';
@@ -1549,6 +1671,7 @@ document.addEventListener('dragleave', () => {
   if (!dropDepth) $('drop-overlay').hidden = true;
 });
 document.addEventListener('drop', event => {
+  if (onlineProvider) return;
   if (!event.dataTransfer?.files.length) return;
   event.preventDefault();
   dropDepth = 0;
@@ -1561,4 +1684,14 @@ resize.observe($('board-stage'));
 resize.observe($('graph-wrap'));
 resize.observe($('tree-scroll'));
 window.addEventListener('resize', repaint);
+const onlineUrl = new URLSearchParams(window.location.search);
+if (['pandanet', 'ogs', 'playok'].includes(onlineUrl.get('server'))) showOnline(onlineUrl.get('server'));
+else if (onlineUrl.get('pandanet') === '1') showOnline('pandanet');
+if (onlineUrl.get('server') === 'ogs' && onlineUrl.has('state') && (onlineUrl.has('code') || onlineUrl.has('error'))) {
+  const state = onlineUrl.get('state');
+  const code = onlineUrl.get('code');
+  const denied = onlineUrl.has('error');
+  window.history.replaceState(null, '', '/?server=ogs');
+  void ogs.send('oauthComplete', { state, code, denied });
+}
 repaint();

@@ -1,0 +1,110 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+
+const signedIn = {
+  pandanet: { status: 'online', matchPresets: [{ id: 2 }] },
+  ogs: { status: 'online', user: { id: 1 } },
+  playok: { status: 'online', user: { name: 'Guest' }, tables: [] },
+};
+
+async function testSearch(react, callbacks = {}, overrides = {}) {
+  const { runAutomatch } = await import('../web/js/automatch.mjs');
+  const controller = new AbortController();
+  const actions = [];
+  const matches = [];
+  const late = [];
+  const statuses = [];
+  const states = structuredClone(signedIn);
+  Object.assign(states, overrides);
+  await runAutomatch({
+    interval: 2, timeout: 1000, signal: controller.signal,
+    call: async (provider, { body } = {}) => {
+      if (body) actions.push([provider, body.action]);
+      react(provider, body, states, controller);
+      return structuredClone(states[provider]);
+    },
+    onMatch: provider => { matches.push(provider); callbacks.match?.(provider, states); },
+    onLateMatch: provider => late.push(provider),
+    onStatus: status => statuses.push(status),
+  });
+  return { actions, matches, late, statuses };
+}
+
+const queued = { phase: 'searching' };
+function nativeQueues(provider, body, states) {
+  if (body?.action === 'automatch') states[provider].search = queued;
+  if (body?.action === 'cancelAutomatch') states[provider].search = null;
+}
+
+test('dashboard opens the first OGS match and cancels the Pandanet search', async () => {
+  const result = await testSearch((provider, body, states) => {
+    nativeQueues(provider, body, states);
+    if (provider === 'ogs' && !body && states.ogs.search) {
+      states.ogs.search = null;
+      states.ogs.target = 123;
+      states.ogs.message = 'OGS found an opponent.';
+    }
+  });
+  assert.deepEqual(result.matches, ['ogs']);
+  assert.deepEqual(result.actions, [['pandanet', 'automatch'], ['ogs', 'automatch'], ['pandanet', 'cancelAutomatch']]);
+});
+
+test('PlayOK skips rated tables and opens the first confirmed unrated guest game', async () => {
+  const openSeat = { blackSeat: true, whiteSeat: false, black: 'Opponent', white: '', running: false };
+  const result = await testSearch((provider, body, states) => {
+    nativeQueues(provider, body, states);
+    if (provider !== 'playok') return;
+    const state = states.playok;
+    if (body?.action === 'open') {
+      assert.equal(body.id, 10);
+      state.target = body.id;
+      state.game = { id: body.id, rated: false, phase: 'waiting' };
+    }
+    if (body?.action === 'sit') {
+      assert.equal(body.seat, 1);
+      state.game.ownColor = 'W';
+      state.tables[1].whiteSeat = true;
+    }
+    if (body?.action === 'ready') state.game.phase = 'playing';
+  }, {}, { playok: { ...signedIn.playok, tables: [
+    { ...openSeat, id: 9, settings: '5 min, 19' },
+    { ...openSeat, id: 10, settings: '5 min, 19, x' },
+  ] } });
+  assert.deepEqual(result.matches, ['playok']);
+  assert.deepEqual(result.actions.filter(([name]) => name === 'playok'),
+    [['playok', 'open'], ['playok', 'sit'], ['playok', 'ready']]);
+  assert.ok(result.actions.some(([name, action]) => name === 'ogs' && action === 'cancelAutomatch'));
+  assert.ok(result.actions.some(([name, action]) => name === 'pandanet' && action === 'cancelAutomatch'));
+});
+
+test('canceling safely leaves a waiting PlayOK table and surfaces a late Pandanet match', async () => {
+  const result = await testSearch((provider, body, states, controller) => {
+    nativeQueues(provider, body, states);
+    if (provider === 'playok' && body?.action === 'open') {
+      states.playok.target = body.id;
+      states.playok.game = { id: body.id, rated: false, phase: 'waiting' };
+      controller.abort();
+    }
+    if (provider === 'playok' && body?.action === 'leave') {
+      states.playok.target = null;
+      states.playok.game = null;
+    }
+    if (provider === 'pandanet' && body?.action === 'cancelAutomatch') {
+      states.pandanet.search = { phase: 'found' };
+    }
+  }, {}, { playok: { ...signedIn.playok, tables: [
+    { id: 10, blackSeat: true, whiteSeat: false, black: 'Opponent', white: '', settings: '5 min, 19, x' },
+  ] } });
+  assert.deepEqual(result.matches, []);
+  assert.deepEqual(result.late, ['pandanet']);
+  assert.ok(result.actions.some(([name, action]) => name === 'playok' && action === 'leave'));
+  assert.ok(result.actions.some(([name, action]) => name === 'ogs' && action === 'cancelAutomatch'));
+});
+
+test('an existing manual queue is left alone', async () => {
+  const result = await testSearch(() => {}, {}, { ogs: { ...signedIn.ogs, search: queued } });
+  assert.deepEqual(result.actions, []);
+  assert.match(result.statuses.at(-1), /Finish or cancel the current request on Online Go Server/);
+});

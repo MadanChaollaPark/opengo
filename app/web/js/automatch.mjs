@@ -1,0 +1,243 @@
+import { api } from './engine.mjs';
+
+export const serverNames = { pandanet: 'Pandanet', ogs: 'Online Go Server', playok: 'PlayOK' };
+const servers = Object.keys(serverNames);
+const activeGame = state => Boolean(state.game?.ownColor && ['loading', 'playing', 'scoring'].includes(state.game.phase));
+
+function pause(ms, signal) {
+  if (!signal) return new Promise(resolve => setTimeout(resolve, ms));
+  if (signal.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, call = api, interval = 300, timeout = 180000 }) {
+  const stop = new AbortController();
+  const search = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(timeout)]);
+  const notes = new Map();
+  const pending = new Map();
+  let winner;
+  let cleanupFailed = false;
+
+  function status(provider, detail) {
+    notes.set(provider, detail);
+    if (!winner && !signal.aborted) {
+      onStatus(servers.filter(server => notes.has(server)).map(server => serverNames[server] + ' · ' + notes.get(server)).join('   |   '));
+    }
+  }
+
+  function found(provider) {
+    pending.delete(provider);
+    if (winner === provider) return;
+    if (winner || signal.aborted) {
+      onLateMatch(provider);
+      return;
+    }
+    winner = provider;
+    stop.abort();
+    onMatch(provider);
+  }
+
+  const read = provider => call(provider);
+  const send = (provider, action, body, keepalive) => call(provider, { method: 'POST', body: { action, ...body }, keepalive });
+  function pagehide() {
+    stop.abort();
+    for (const [provider, [action, body]] of pending) {
+      void send(provider, action, body, true).catch(() => {});
+    }
+  }
+  const states = await Promise.allSettled(servers.map(read));
+  if (search.aborted) {
+    onStatus(signal.aborted ? 'Automatch canceled.' : 'No game found before the search timed out.');
+    return;
+  }
+  for (const [index, result] of states.entries()) {
+    if (result.status !== 'fulfilled') continue;
+    const provider = servers[index];
+    const state = result.value;
+    if (activeGame(state) || (provider === 'pandanet' && state.search?.phase === 'found')) {
+      onStatus('A game is already in progress on ' + serverNames[provider] + '.');
+      return;
+    }
+    if (state.search || state.outgoing) {
+      onStatus('Finish or cancel the current request on ' + serverNames[provider] + ' first.');
+      return;
+    }
+  }
+
+  async function queue(provider, initial) {
+    if (initial.status !== 'online' || (provider === 'pandanet' ? initial.guest : !initial.user)) {
+      status(provider, 'sign in to search');
+      return;
+    }
+    const isPandanet = provider === 'pandanet';
+    const existingGameId = isPandanet ? initial.game?.id : initial.target;
+    const matched = state => isPandanet
+      ? state.search?.phase === 'found' || (state.game?.id !== existingGameId && activeGame(state))
+      : state.target !== existingGameId && (activeGame(state) || state.message === 'OGS found an opponent.');
+    let entered = false;
+    try {
+      let options = { size: 19, speed: 'live', rankDiff: 4 };
+      if (isPandanet) {
+        const state = initial.matchPresets.length ? initial : await send(provider, 'matchPresets');
+        options = { preset: state.matchPresets[0].id, weaker: 4, stronger: 4, rated: false };
+      }
+      if (search.aborted) return;
+      let state = await send(provider, 'automatch', options);
+      entered = true;
+      pending.set(provider, ['cancelAutomatch']);
+      status(provider, 'searching');
+      do {
+        if (matched(state)) {
+          found(provider);
+          return;
+        }
+        if (search.aborted) break;
+        if (state.status !== 'online' || !state.search) {
+          status(provider, state.status === 'online' ? 'search ended' : 'disconnected');
+          break;
+        }
+        await pause(interval, search);
+        state = await read(provider);
+      } while (true);
+    } finally {
+      if (entered && winner !== provider) {
+        try {
+          let state = await read(provider);
+          if (!matched(state) && state.search?.phase === 'searching') {
+            try { state = await send(provider, 'cancelAutomatch'); }
+            catch (error) {
+              state = await read(provider);
+              if (!matched(state) && state.search?.phase === 'searching') throw error;
+            }
+          }
+          // A service can accept a match while the cancellation is in flight.
+          if (!matched(state) && search.aborted) {
+            await pause(Math.max(interval, 1200));
+            state = await read(provider);
+          }
+          if (matched(state)) found(provider);
+          else if (state.search?.phase === 'searching') throw new Error('Queue is still active after cancellation.');
+        } catch {
+          cleanupFailed = true;
+          status(provider, 'check the active queue');
+        } finally { pending.delete(provider); }
+      }
+    }
+  }
+
+  async function playok(initial) {
+    let state = initial;
+    if (!search.aborted && state.status === 'offline') {
+      status('playok', 'connecting as guest');
+      state = await send('playok', 'login', { guest: true });
+    }
+    if (state.status !== 'online' || state.target != null) {
+      status('playok', state.target != null ? 'leave your current table to search' : 'connect as guest to search');
+      return;
+    }
+    status('playok', 'looking for an unrated table');
+    const tried = new Set();
+
+    async function waitFor(id, accept, seconds = 4) {
+      const end = Date.now() + seconds * 1000;
+      do {
+        state = await read('playok');
+        if (state.status !== 'online' || state.game?.id !== id || search.aborted || accept(state)) return state;
+        await pause(interval, search);
+      } while (!search.aborted && Date.now() < end);
+      return state;
+    }
+
+    function ownStarted(id, current) {
+      return current.game?.id === id && activeGame(current);
+    }
+
+    const tableKey = ({ id, black, white }) => JSON.stringify([id, black, white]);
+    while (!search.aborted && state.status === 'online' && state.target == null) {
+      const table = state.tables.find(entry => !entry.running && entry.blackSeat !== entry.whiteSeat &&
+        /,\s*x(?:\s*,|\s*$)/i.test(entry.settings) && !tried.has(tableKey(entry)));
+      if (!table) {
+        await pause(interval, search);
+        if (!search.aborted) state = await read('playok');
+        continue;
+      }
+
+      const { id } = table;
+      tried.add(tableKey(table));
+      try {
+        if (table.black === state.user?.name || table.white === state.user?.name) continue;
+        state = await send('playok', 'open', { id });
+        pending.set('playok', ['leave', { id }]);
+        await waitFor(id, current => current.game.rated != null);
+        const fresh = state.tables.find(entry => entry.id === id);
+        if (search.aborted || state.game?.id !== id || state.game.rated !== false || !fresh ||
+            fresh.running || fresh.blackSeat === fresh.whiteSeat) continue;
+        await send('playok', 'sit', { id, seat: fresh.blackSeat ? 1 : 0 });
+        await waitFor(id, current => current.game.ownColor &&
+          current.tables.some(entry => entry.id === id && entry.blackSeat && entry.whiteSeat));
+        if (ownStarted(id, state)) {
+          found('playok');
+          return;
+        }
+        const seats = state.tables.find(entry => entry.id === id);
+        if (!search.aborted && state.game?.id === id && state.game.ownColor &&
+            state.game.rated === false && seats?.blackSeat && seats?.whiteSeat) {
+          status('playok', 'waiting for the opponent to start');
+          await send('playok', 'ready', { id });
+          await waitFor(id, current => ownStarted(id, current), 12);
+          if (ownStarted(id, state)) {
+            found('playok');
+            return;
+          }
+        }
+      } catch (error) {
+        if (state.status !== 'online') throw error;
+      } finally {
+        if (winner !== 'playok') {
+          state = await read('playok');
+          if (state.target === id && !ownStarted(id, state)) {
+            try { state = await send('playok', 'leave', { id }); }
+            catch (error) {
+              state = await read('playok');
+              if (state.target === id && !ownStarted(id, state)) {
+                cleanupFailed = true;
+                throw error;
+              }
+            }
+          }
+          if (ownStarted(id, state)) found('playok');
+        }
+        pending.delete('playok');
+        if (!search.aborted) status('playok', 'looking for an unrated table');
+      }
+    }
+  }
+
+  globalThis.window?.addEventListener('pagehide', pagehide);
+  try {
+    await Promise.all(states.map(async (result, index) => {
+      const provider = servers[index];
+      if (result.status !== 'fulfilled') return status(provider, 'unavailable');
+      try {
+        if (provider === 'playok') await playok(result.value);
+        else await queue(provider, result.value);
+      } catch (error) {
+        status(provider, error.message);
+      }
+    }));
+  } finally {
+    globalThis.window?.removeEventListener('pagehide', pagehide);
+  }
+
+  if (cleanupFailed) onStatus((winner ? serverNames[winner] + ' found a game. ' : '') + 'Check the other server tabs for an active search or table.');
+  else if (!winner && signal.aborted) onStatus('Automatch canceled.');
+  else if (!winner && search.aborted) onStatus('No game found before the search timed out.');
+}

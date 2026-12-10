@@ -1,6 +1,6 @@
-﻿export async function api(path, { method = 'GET', body, headers = {}, signal } = {}) {
+﻿export async function api(path, { method = 'GET', body, headers = {}, signal, keepalive } = {}) {
   const response = await fetch('/api/' + path, {
-    method, signal, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    method, signal, keepalive, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: typeof body === 'string' ? body : body === undefined ? undefined : JSON.stringify(body),
   });
   const type = response.headers.get('content-type') ?? '';

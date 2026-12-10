@@ -4,11 +4,11 @@ import { signed } from './graph.mjs';
 
 let reviewKey = '';
 
-export function renderReview(item, snapshot, { tabId, ready, previewId, onJump, onPreview }) {
+export function renderReview(item, snapshot, { tabId, ready, previewId, focus, onJump, onPreview }) {
   const record = snapshot.record;
   const { covered, total, complete, stale, reviewing, branch, major } = snapshot;
   const key = JSON.stringify([tabId, item.current, ready, covered, total, complete, stale, reviewing,
-    branch, record?.completed, record?.total, record?.error, snapshot.paused, major, previewId]);
+    branch, record?.completed, record?.total, record?.error, snapshot.paused, major, previewId, focus]);
   if (key === reviewKey) return;
   reviewKey = key;
   const progress = $('review-progress');
@@ -19,7 +19,11 @@ export function renderReview(item, snapshot, { tabId, ready, previewId, onJump, 
     const state = snapshot.paused ? 'Waiting for KataGo · ' : 'Analyzing ';
     progress.replaceChildren(element('span', {}, state + record.completed + ' of ' + record.total + ' positions'),
       element('button', { 'data-action': 'review', 'data-review-control': 'cancel', class: 'cancel-review' }, 'Cancel'), bar);
-  } else if (complete) progress.textContent = major.length ? 'Biggest win-rate swings' : 'Review complete. No moves to compare.';
+  } else if (complete) {
+    progress.textContent = focus
+      ? major.length ? 'Biggest win-rate drops for ' + (focus === 'B' ? 'Black' : 'White') : 'No win-rate drops for ' + (focus === 'B' ? 'Black' : 'White')
+      : major.length ? 'Biggest win-rate swings' : 'Review complete. No moves to compare.';
+  }
   else if (stale || covered) {
     const text = stale ? 'Review out of date' : 'Partially reviewed (' + covered + ' of ' + total + ' positions)';
     const action = stale ? 'review' : 'review-remaining';

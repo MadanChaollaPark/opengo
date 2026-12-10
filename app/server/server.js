@@ -14,6 +14,10 @@ const { APP_DIR, InputError, loadSettings, validateSettings, saveSettings, atomi
 const { KataGo, toKataGoQuery, clientId } = require('./katago');
 const engineSetup = require('./setup');
 const { fetchSgf, ImportError } = require('./fetch-sgf');
+const { PandanetSession, PandanetError } = require('./pandanet');
+const { OnlineError } = require('./online-transport');
+const { OgsSession } = require('./ogs');
+const { PlayOkSession } = require('./playok');
 
 const WEB_DIR = path.join(APP_DIR, 'web');
 // Darwin's native realpath restores the spelling stored on the filesystem.
@@ -245,7 +249,9 @@ async function handleFiles(req, res, url, writes) {
   throw new HttpError(405, 'Method not allowed.');
 }
 
-function createServer() {
+function createServer({
+  pandanet = new PandanetSession(), ogs = new OgsSession(), playok = new PlayOkSession(),
+} = {}) {
   let settings = loadSettings();
   let mutation = Promise.resolve();
   let setupRun;
@@ -358,6 +364,27 @@ function createServer() {
       }
       if (shuttingDown) throw new HttpError(503, 'GoBan Studio is shutting down.');
       switch (url.pathname) {
+        case '/api/pandanet':
+          if (method === 'GET') return json(res, 200, pandanet.snapshot());
+          if (method === 'POST') {
+            await pandanet.action(await readJson(req));
+            return json(res, 200, pandanet.snapshot());
+          }
+          break;
+        case '/api/ogs':
+          if (method === 'GET') return json(res, 200, ogs.snapshot());
+          if (method === 'POST') {
+            const extra = await ogs.action(await readJson(req), url.origin);
+            return json(res, 200, { ...ogs.snapshot(), ...extra });
+          }
+          break;
+        case '/api/playok':
+          if (method === 'GET') return json(res, 200, playok.snapshot());
+          if (method === 'POST') {
+            await playok.action(await readJson(req));
+            return json(res, 200, playok.snapshot());
+          }
+          break;
         case '/api/status':
           if (method === 'GET') return json(res, 200, status);
           break;
@@ -434,7 +461,9 @@ function createServer() {
         if (!res.destroyed) res.destroy();
         return;
       }
-      if (error instanceof HttpError || error instanceof ImportError) return json(res, error.status, { error: error.message });
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof PandanetError || error instanceof OnlineError) {
+        return json(res, error.status, { error: error.message });
+      }
       if (error instanceof InputError) return json(res, 400, { error: error.message });
       if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) return json(res, 404, { error: 'File not found.' });
       if (['EACCES', 'EPERM'].includes(error.code)) return json(res, 403, { error: 'Permission denied.' });
@@ -453,6 +482,9 @@ function createServer() {
 
   async function close() {
     shuttingDown = true;
+    pandanet.disconnect();
+    ogs.disconnect();
+    playok.disconnect();
     clearInterval(heartbeat);
     for (const client of connections) client.end();
     const drained = new Promise(resolve => server.close(resolve));

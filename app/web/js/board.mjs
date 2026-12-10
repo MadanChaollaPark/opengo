@@ -1,5 +1,5 @@
 ﻿import { columnLabel, readPoint, expandPoints, starPoints, toGtp } from './coordinates.mjs';
-import { BLACK, WHITE } from './rules.mjs';
+import { BLACK, WHITE, play } from './rules.mjs';
 
 const ink = '#432f1c';
 const escapeXml = text => String(text).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]);
@@ -82,6 +82,25 @@ export function boardGeometry(width, height, viewWidth, viewHeight, coordinates)
       return col >= 0 && col < width && row >= 0 && row < height ? row * width + col : null;
     },
   };
+}
+
+export function bindBoardPointer(canvas, getGeometry, onHover, onClick) {
+  function pointAt(event) {
+    const { left, top } = canvas.getBoundingClientRect();
+    return getGeometry()?.hit(event.clientX - left, event.clientY - top) ?? null;
+  }
+  function hover(event) {
+    if (event.pointerType !== 'touch') onHover(pointAt(event));
+  }
+  canvas.addEventListener('pointerenter', hover);
+  canvas.addEventListener('pointermove', hover);
+  canvas.addEventListener('pointerleave', () => onHover(null));
+  canvas.addEventListener('pointercancel', () => onHover(null));
+  canvas.addEventListener('click', event => onClick(pointAt(event)));
+}
+
+export function placementPreview(position, point, color = position.next, options) {
+  if (point != null && play(position, point, color, options).position) return { point, color };
 }
 
 export function coordinateFontSize(step, { coordinates, forceCoordinates }) {
@@ -220,7 +239,7 @@ export function drawBoard(view, viewWidth, viewHeight, ctx = null) {
   }
   if (pending != null) p.circle(...xy(pending), step * .37, 'none', '#286249', Math.max(2, step * .07));
   if (hover && !pv.length && hover.point != null && !stones[hover.point] && !candidates.some(item => item.point === hover.point)) {
-    drawStone(hover.point, hover.color, .4);
+    drawStone(hover.point, hover.color, .58);
   }
   if (cursor != null) {
     p.circle(...xy(cursor), step * .48, 'none', '#f3edcf', Math.max(3, step * .12));

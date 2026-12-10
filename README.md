@@ -1,6 +1,6 @@
 # GoBan Studio
 
-GoBan Studio is a local SGF editor for Go, with KataGo analysis for live positions and game reviews. The editor runs in your browser and the server listens on your own computer.
+GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
 
 ## Launch
 
@@ -18,6 +18,33 @@ node app/server/setup.js
 ```
 
 The manual server starts an installed engine automatically. If the engine is missing, click the setup button in the editor.
+
+## Play online
+
+Open **Online play** in the toolbar and choose a server. Connections are independent. Use **Back to Studio** to edit or analyze an SGF with your online connections still open. From a finished game, use **Review finished game in Studio** to see KataGo's win-rate graph and largest drops for each color. The provider can also supply an SGF download.
+
+Use **Automatch** in the toolbar to search from the dashboard. OpenGo enters the queues for signed-in Pandanet and OGS sessions and checks PlayOK for an open unrated table, using a guest connection if needed. Pandanet uses the current room and first listed time control. OGS searches for a live 19×19 game. OpenGo opens the first game it detects and cancels the other searches. If two servers start games before cancellation reaches them, the dashboard gives you a link to the additional game.
+
+### Pandanet
+
+1. Continue as a guest to watch games, or sign in with your Pandanet ID to play. Sign out of another Pandanet client first if the account is already online.
+2. Choose **Find opponent** to enter Pandanet's Automatch queue with your preferred time control, rank range, and rated-only setting. You can also choose a room and challenge a particular player. To receive direct challenges, enable **Accept challenges**. The **Players** list shows each player's recorded wins divided by wins plus losses.
+3. Play on the board or use the arrow keys and Enter. After three consecutive passes, click dead groups and confirm the score. **Stored games** lists adjourned matches you can resume when your opponent is online.
+4. Select **Review finished game in Studio** for the KataGo win-rate graph, biggest drops for your color, and suggested variations. You can also download the finished game as SGF.
+
+Use the move slider to replay a game you are watching and **Jump to live** to return to the current position. Sign in to open a player profile, manage your Pandanet friends and ignored players, send messages, or start a public teaching board from **Chat and broadcast**. **Pair Go** enters Pandanet's four-player matchmaking queue. **Shared reviews** creates a remote review board or joins a review by number. **Game records** opens Pandanet's Net Social Plaza.
+
+The desktop launcher uses the installed Node.js runtime and works with arm64 Node on Apple Silicon. It connects directly to Pandanet's documented legacy IGS TCP service. Account sign-in requires acknowledging that the service transmits credentials without encryption. GoBan Studio keeps the password in memory only during sign-in.
+
+### Online Go Server
+
+Watch games as a guest or sign in to enter Automatch, issue an unrated challenge, accept an invitation, or resume one of your active games. **Finished games** shows your latest results and a win percentage calculated from wins and losses in that sample. From a public game link, paste the URL into **Game ID or OGS game URL** to open the board.
+
+An OGS username and password can sign in directly from the local app. For browser-based OGS sign-in, register a public authorization-code application in OGS's developer settings and set `OPENGO_OGS_CLIENT_ID` when launching the server. Register the exact loopback redirect used to launch this installation, such as `http://127.0.0.1:7171/?server=ogs`. **Sign in on OGS** then opens OGS's authorization page and returns to Studio. Tokens live in the running local process.
+
+### PlayOK
+
+Continue as a guest or sign in with a PlayOK account. Open a table to observe or take a seat, or create a table and pick the board size and game type before playing. OpenGo connects using PlayOK's HTTPS polling transport. Import an official finished-game URL of the form `https://www.playok.com/p/?g=go12345678` or open the finished guest game from its table to review the official record in Studio.
 
 ## Edit and review
 

@@ -36,6 +36,8 @@
       <div id="tabs" role="tablist" aria-label="Open games"></div>
       <button class="add-tab" data-action="new" title="New game (Ctrl+N)" aria-label="New game">+</button>
     </div>
+    <button type="button" id="automatch-toggle" data-action="automatch" aria-controls="automatch-panel">Automatch</button>
+    <button id="online-toggle" data-action="online" aria-controls="online-servers" aria-expanded="false">Online play</button>
     <div class="top-end">
       <span id="engine-status" class="engine-status"><i></i><span>KataGo offline</span></span>
       <button data-action="setup" id="install" hidden>Install KataGo</button>
@@ -45,6 +47,415 @@
   <div id="setup-progress" class="setup-progress" hidden><progress max="1" value="0"></progress><span></span></div>
   <p id="storage-warning" role="alert" hidden></p>
   <p id="save-warning" role="status" hidden>Downloaded copy may not have been saved.</p>
+  <div id="automatch-panel" hidden>
+    <span id="automatch-status" role="status"></span>
+    <span id="automatch-games"></span>
+  </div>
+  <nav id="online-servers" aria-label="Go servers" hidden>
+    <button type="button" data-action="online-pandanet" aria-pressed="false">Pandanet</button>
+    <button type="button" data-action="online-ogs" aria-pressed="false">Online Go Server</button>
+    <button type="button" data-action="online-playok" aria-pressed="false">PlayOK</button>
+  </nav>
+  <main id="pandanet" hidden aria-labelledby="pandanet-title">
+    <header class="pandanet-heading">
+      <div>
+        <h1 id="pandanet-title">Pandanet</h1>
+        <p id="pandanet-status" role="status">Checking connection…</p>
+      </div>
+      <button id="pandanet-logout" type="button" hidden>Sign out</button>
+    </header>
+    <p id="pandanet-error" role="alert" hidden></p>
+    <section id="pandanet-signin" class="pandanet-card" aria-label="Pandanet sign-in">
+      <form id="pandanet-login">
+        <div class="pandanet-fields">
+          <label>Pandanet username<input name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20" required></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="80" required></label>
+        </div>
+        <label class="pandanet-consent"><input name="allowPlaintext" type="checkbox" required> Use Pandanet’s unencrypted IGS connection. Your password travels in plain text.</label>
+        <div class="pandanet-actions">
+          <button type="submit" class="pandanet-primary">Sign in</button>
+          <button type="button" id="pandanet-guest">Continue as guest</button>
+        </div>
+      </form>
+      <p><a href="https://pandanet-igs.com/igs_users/register" target="_blank" rel="noopener noreferrer">Create a Pandanet account</a></p>
+    </section>
+    <div class="pandanet-layout" id="pandanet-room" hidden>
+      <section class="pandanet-card pandanet-lobby" aria-labelledby="pandanet-lobby-title">
+        <div class="pandanet-card-heading">
+          <h2 id="pandanet-lobby-title">Lobby</h2>
+          <span id="pandanet-account"></span>
+        </div>
+        <label id="pandanet-room-field" hidden>Room
+          <select id="pandanet-room-select" aria-label="Pandanet room"><option value="0">Main lobby</option></select>
+        </label>
+        <section id="pandanet-play-options">
+          <div class="pandanet-actions">
+            <button type="button" class="pandanet-primary" id="pandanet-find" aria-expanded="false" aria-controls="pandanet-automatch">Find opponent</button>
+            <button type="button" id="pandanet-availability" aria-pressed="false">Accept challenges</button>
+            <button type="button" id="pandanet-looking" aria-pressed="false">Looking for a game</button>
+            <button type="button" id="pandanet-stored">Stored games</button>
+            <a href="https://my.pandanet.co.jp/index-e.htm" target="_blank" rel="noopener noreferrer">Game records</a>
+            <a href="https://www.pandanet.co.jp/members/rating_graph_en/graph.htm" target="_blank" rel="noopener noreferrer">Rating history</a>
+          </div>
+          <form id="pandanet-automatch" hidden>
+            <h3>Automatch</h3>
+            <label>Time limit<select id="pandanet-presets" name="preset" aria-label="Automatch time limit" required></select></label>
+            <div class="pandanet-fields">
+              <label>Max weaker (stones)<input name="weaker" type="number" value="4" min="0" max="9" required></label>
+              <label>Max stronger (stones)<input name="stronger" type="number" value="4" min="0" max="9" required></label>
+            </div>
+            <label class="pandanet-consent"><input name="rated" type="checkbox"> Rated only</label>
+            <div class="pandanet-actions">
+              <button type="submit" id="pandanet-start-search">Start search</button>
+              <button type="button" id="pandanet-stop-search" hidden>Cancel search</button>
+            </div>
+          </form>
+          <details id="pandanet-pair-options">
+            <summary>Pair Go</summary>
+            <form id="pandanet-pair-automatch">
+              <label>Pair Go board
+                <select name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select>
+              </label>
+              <div class="pandanet-fields">
+                <label>Max weaker (stones)<input name="weaker" type="number" value="4" min="0" max="9" required></label>
+                <label>Max stronger (stones)<input name="stronger" type="number" value="4" min="0" max="9" required></label>
+              </div>
+              <div class="pandanet-actions">
+                <button type="submit">Find Pair Go game</button>
+                <button type="button" id="pandanet-pair-stop" hidden>Cancel Pair Go search</button>
+              </div>
+            </form>
+          </details>
+          <div id="pandanet-offers" hidden></div>
+          <div id="pandanet-resume" hidden></div>
+          <form id="pandanet-resume-by-name" hidden>
+            <label>Stored game <input name="record" placeholder="WhitePlayer-BlackPlayer" maxlength="41" spellcheck="false" required></label>
+            <button type="submit">Resume by name</button>
+          </form>
+          <details id="pandanet-account-tools">
+            <summary>Chat and broadcast</summary>
+            <form id="pandanet-broadcast">
+              <label>Broadcast board
+                <select name="size" aria-label="Broadcast board size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select>
+              </label>
+              <button type="submit">Start broadcast</button>
+            </form>
+            <div id="pandanet-direct-history" class="pandanet-messages" role="log" aria-label="Direct messages"></div>
+            <form id="pandanet-direct-chat">
+              <label>Recipient<input name="to" maxlength="20" autocapitalize="off" spellcheck="false" required></label>
+              <label>Message<input name="text" maxlength="180" required></label>
+              <button type="submit">Send direct message</button>
+            </form>
+          </details>
+          <details id="pandanet-shared-tools">
+            <summary>Shared reviews</summary>
+            <form id="pandanet-shared-create">
+              <label>Review board size
+                <select name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select>
+              </label>
+              <button type="submit">Create shared review</button>
+            </form>
+            <form id="pandanet-shared-open">
+              <label>Review number<input name="id" type="number" min="1" max="1000000" required></label>
+              <button type="submit">Join review</button>
+            </form>
+          </details>
+          <form id="pandanet-challenge">
+            <h3>Challenge a player</h3>
+            <label>Opponent<input name="opponent" type="text" required maxlength="20" autocapitalize="off" spellcheck="false"></label>
+            <div class="pandanet-fields">
+              <label>Color<select name="color"><option value="B">Black</option><option value="W">White</option><option value="N">Random</option></select></label>
+              <label>Board<select name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select></label>
+              <label>Main (min)<input name="main" type="number" value="10" min="0" max="180" required></label>
+              <label>Overtime (min)<input name="overtime" type="number" value="10" min="1" max="60" required></label>
+              <label>Handicap<input name="handicap" type="number" value="0" min="0" max="9" required></label>
+              <label>Stones per overtime<input name="stones" type="number" value="25" min="1" max="50" required></label>
+            </div>
+            <button type="submit" class="pandanet-primary">Send challenge</button>
+            <button type="button" id="pandanet-cancel-challenge" hidden>Cancel challenge</button>
+          </form>
+        </section>
+        <div class="pandanet-actions">
+          <button type="button" id="pandanet-games" aria-pressed="true">Live games</button>
+          <button type="button" id="pandanet-players" aria-pressed="false">Players</button>
+          <button type="button" id="pandanet-refresh">Refresh</button>
+        </div>
+        <label id="pandanet-filter-label">Filter games<input id="pandanet-filter" type="search" placeholder="Player or game number"></label>
+        <label id="pandanet-friends-field" class="pandanet-consent" hidden><input type="checkbox" id="pandanet-friends"> Friends only</label>
+        <form id="pandanet-player-lookup" hidden>
+          <label>Pandanet player<input name="name" maxlength="20" autocapitalize="off" spellcheck="false" required></label>
+          <button type="submit">Find player</button>
+        </form>
+        <section id="pandanet-contact-card" class="pandanet-contact" aria-label="Selected player" hidden>
+          <p id="pandanet-contact-summary"></p>
+          <div class="pandanet-actions">
+            <button type="button" id="pandanet-friend" aria-pressed="false">Add friend</button>
+            <button type="button" id="pandanet-ignore" aria-pressed="false">Mute player</button>
+            <button type="button" id="pandanet-contact-message">Message</button>
+            <button type="button" id="pandanet-contact-challenge">Challenge</button>
+            <button type="button" id="pandanet-contact-close">Close</button>
+          </div>
+        </section>
+        <div id="pandanet-list" class="pandanet-list" tabindex="0" aria-label="Lobby results"></div>
+      </section>
+      <section class="pandanet-card pandanet-match" aria-labelledby="pandanet-match-title">
+        <div class="pandanet-card-heading">
+          <h2 id="pandanet-match-title">Game board</h2>
+          <button type="button" id="pandanet-sync" hidden>Sync board</button>
+        </div>
+        <p id="pandanet-empty">Select a live game to watch, or sign in to challenge an opponent.</p>
+        <div id="pandanet-game" hidden>
+          <div class="pandanet-players">
+            <div><i class="stone black"></i><strong id="pandanet-black"></strong><small id="pandanet-black-clock"></small></div>
+            <div><i class="stone white"></i><strong id="pandanet-white"></strong><small id="pandanet-white-clock"></small></div>
+          </div>
+          <p id="pandanet-turn" role="status"></p>
+          <canvas id="pandanet-board" aria-label="Pandanet Go board" aria-describedby="pandanet-board-help" tabindex="0"></canvas>
+          <div class="pandanet-actions" id="pandanet-watch-controls" hidden>
+            <label>Observed move <input type="range" id="pandanet-watch-move" min="0" max="0" value="0"></label>
+            <button type="button" id="pandanet-watch-live">Jump to live</button>
+          </div>
+          <p id="pandanet-board-help" class="sr-only">Use arrow keys to select an intersection and Enter to play or mark the group. Press Escape to cancel selection.</p>
+          <div class="pandanet-actions" id="pandanet-controls" hidden>
+            <button type="button" id="pandanet-pass">Pass</button>
+            <button type="button" id="pandanet-done" hidden>Confirm score</button>
+            <button type="button" id="pandanet-undo">Request undo</button>
+            <button type="button" id="pandanet-declineUndo" hidden>Decline undo</button>
+            <button type="button" id="pandanet-adjourn">Request adjournment</button>
+            <button type="button" id="pandanet-resign">Resign</button>
+          </div>
+          <section id="pandanet-game-chat" aria-label="Game chat" hidden>
+            <div id="pandanet-game-history" class="pandanet-messages" role="log" aria-label="Game messages"></div>
+            <form id="pandanet-game-message">
+              <label>Game message<input name="text" maxlength="180" required></label>
+              <button type="submit">Send in game</button>
+            </form>
+          </section>
+        </div>
+        <div class="pandanet-actions" id="pandanet-review-actions" hidden>
+          <button type="button" class="pandanet-primary" id="pandanet-review">Review finished game in Studio</button>
+          <button type="button" id="pandanet-download">Download SGF</button>
+        </div>
+      </section>
+    </div>
+    <section id="pandanet-shared" class="pandanet-card online-board-card" aria-labelledby="pandanet-shared-title" hidden>
+      <div class="pandanet-card-heading">
+        <h2 id="pandanet-shared-title">Shared review</h2>
+        <button type="button" id="pandanet-shared-close">Close review</button>
+      </div>
+      <p id="pandanet-shared-status" role="status"></p>
+      <canvas id="pandanet-shared-board" aria-label="Pandanet shared review board" tabindex="0"></canvas>
+      <div class="pandanet-actions">
+        <button type="button" id="pandanet-shared-pass">Add pass</button>
+        <div id="pandanet-shared-branches" class="pandanet-actions"></div>
+        <button type="button" id="pandanet-shared-export">Open review position in Studio</button>
+      </div>
+    </section>
+  </main>
+  <main id="ogs" class="online-provider" hidden aria-labelledby="ogs-title">
+    <header class="pandanet-heading">
+      <div><h1 id="ogs-title">Online Go Server</h1><p data-role="status" role="status">Connect to OGS.</p></div>
+      <a href="https://online-go.com/play" target="_blank" rel="noopener noreferrer">Open OGS website</a>
+    </header>
+    <p data-role="error" class="online-error" role="alert" hidden></p>
+    <section class="pandanet-card online-signin" data-role="signin" aria-label="OGS sign-in">
+      <form data-form="login">
+        <div class="pandanet-fields">
+          <label>OGS username or email<input name="username" type="text" autocomplete="username" maxlength="150" required></label>
+          <label>OGS password<input name="password" type="password" autocomplete="current-password" required></label>
+        </div>
+        <div class="pandanet-actions">
+          <button type="submit" class="pandanet-primary">Sign in</button>
+          <button type="button" data-command="oauthStart" hidden>Sign in on OGS</button>
+          <button type="button" data-command="guest">Watch as guest</button>
+        </div>
+      </form>
+    </section>
+    <div class="pandanet-layout" data-role="lobby" hidden>
+      <section class="pandanet-card online-lobby">
+        <div class="pandanet-card-heading"><h2>Lobby</h2><button type="button" data-command="logout">Sign out</button></div>
+        <div data-role="account" hidden>
+          <form data-form="automatch">
+            <h3>Find opponent</h3>
+            <div class="pandanet-fields">
+              <label>Board<select name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select></label>
+              <label>Speed<select name="speed"><option value="rapid">Rapid</option><option value="live">Live</option><option value="blitz">Blitz</option><option value="correspondence">Correspondence</option></select></label>
+            </div>
+            <label>Rank range<input name="rankDiff" type="number" min="0" max="9" value="3" required></label>
+            <div class="pandanet-actions">
+              <button type="submit" class="pandanet-primary">Enter Automatch</button>
+              <button type="button" data-command="cancelAutomatch" hidden>Cancel search</button>
+            </div>
+          </form>
+          <details>
+            <summary>Unrated challenge</summary>
+            <form data-form="challenge">
+              <div class="pandanet-fields">
+                <label>OGS player ID<input name="opponent" type="number" min="1" required></label>
+                <label>Challenge board<select name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select></label>
+              </div>
+              <label>Practice bots<select name="bot"><option value="">Select a bot</option></select></label>
+              <button type="submit">Send unrated challenge</button>
+            </form>
+          </details>
+          <div class="pandanet-actions">
+            <button type="button" data-command="mine">My games</button>
+            <button type="button" data-command="history">Finished games</button>
+            <button type="button" data-command="invites">Invitations</button>
+            <button type="button" data-command="cancelChallenge" hidden>Cancel challenge</button>
+          </div>
+          <p data-role="stats" hidden></p>
+        </div>
+        <div class="pandanet-actions">
+          <button type="button" data-command="list" data-list="live">Live games</button>
+          <button type="button" data-command="list" data-list="corr">Correspondence</button>
+          <button type="button" data-command="reconnect" hidden>Reconnect</button>
+        </div>
+        <form data-form="open">
+          <label>Game ID or OGS game URL<input name="game" required></label>
+          <button type="submit">Open game</button>
+        </form>
+        <div data-role="list" class="pandanet-list" aria-label="OGS games and invitations"></div>
+      </section>
+      <section class="pandanet-card online-board-card" aria-label="OGS game board">
+        <div class="pandanet-card-heading"><h2 data-role="game-title">Game board</h2><button type="button" data-command="sync" hidden>Sync board</button></div>
+        <p data-role="empty">Choose a game to watch or play.</p>
+        <div data-role="board-panel" hidden>
+          <div class="pandanet-players">
+            <div><i class="stone black"></i><strong data-role="black"></strong><small data-role="black-clock"></small></div>
+            <div><i class="stone white"></i><strong data-role="white"></strong><small data-role="white-clock"></small></div>
+          </div>
+          <p data-role="turn" role="status"></p>
+          <canvas data-role="board" aria-label="Online Go Server board" tabindex="0"></canvas>
+          <div class="pandanet-actions" data-role="watch" hidden>
+            <label>Observed move<input type="range" data-role="watch-move" min="0" max="0" value="0"></label>
+            <button type="button" data-role="watch-live">Jump to live</button>
+          </div>
+          <div class="pandanet-actions" data-role="controls" hidden>
+            <button type="button" data-command="pass">Pass</button>
+            <button type="button" data-command="done" hidden>Confirm score</button>
+            <button type="button" data-command="resumePlay" hidden>Resume play</button>
+            <button type="button" data-command="undo">Request undo</button>
+            <button type="button" data-command="resign">Resign</button>
+          </div>
+          <div class="pandanet-actions" data-role="undo" hidden>
+            <span data-role="undo-text"></span>
+            <button type="button" data-command="acceptUndo">Accept undo</button>
+            <button type="button" data-command="cancelUndo">Cancel undo</button>
+          </div>
+          <div class="pandanet-actions" data-role="review" hidden>
+            <button type="button" class="pandanet-primary" data-command="review">Review finished game in Studio</button>
+            <button type="button" data-command="download">Download SGF</button>
+          </div>
+          <details class="online-chat">
+            <summary>Game chat</summary>
+            <div data-role="chat" role="log"></div>
+            <form data-form="chat">
+              <label>Message<input name="message" maxlength="400" required></label>
+              <button type="submit">Send to game</button>
+            </form>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+  <main id="playok" class="online-provider" hidden aria-labelledby="playok-title">
+    <header class="pandanet-heading">
+      <div><h1 id="playok-title">PlayOK</h1><p data-role="status" role="status">Connect to PlayOK.</p></div>
+      <a href="https://www.playok.com/en/go/" target="_blank" rel="noopener noreferrer">Open PlayOK Go</a>
+    </header>
+    <p data-role="error" class="online-error" role="alert" hidden></p>
+    <section class="pandanet-card online-signin" data-role="signin" aria-label="PlayOK sign-in">
+      <button type="button" class="pandanet-primary" data-command="guest">Continue as guest</button>
+      <details>
+        <summary>Sign in with a PlayOK account</summary>
+        <form data-form="login">
+          <div class="pandanet-fields">
+            <label>PlayOK username<input name="username" type="text" autocomplete="username" maxlength="80" required></label>
+            <label>PlayOK password<input name="password" type="password" autocomplete="current-password" required></label>
+          </div>
+          <button type="submit">Sign in</button>
+        </form>
+      </details>
+    </section>
+    <div class="pandanet-layout" data-role="lobby" hidden>
+      <section class="pandanet-card online-lobby">
+        <div class="pandanet-card-heading"><h2>Tables</h2><button type="button" data-command="logout">Sign out</button></div>
+        <div class="pandanet-actions">
+          <button type="button" class="pandanet-primary" data-command="create" hidden>New table</button>
+          <button type="button" data-command="reconnect" hidden>Reconnect</button>
+        </div>
+        <label data-role="rooms" hidden>Room<select data-role="room" aria-label="PlayOK room"></select></label>
+        <form data-form="open">
+          <label>Table number<input name="id" type="number" min="1" max="1000000" required></label>
+          <button type="submit">Open table</button>
+        </form>
+        <div class="pandanet-list" data-role="list" aria-label="PlayOK tables"></div>
+      </section>
+      <section class="pandanet-card online-board-card" aria-label="PlayOK game board">
+        <div class="pandanet-card-heading">
+          <h2 data-role="game-title">Game board</h2><button type="button" data-command="leave" hidden>Leave table</button>
+        </div>
+        <p data-role="empty">Choose a table to watch or play.</p>
+        <div data-role="board-panel" hidden>
+          <div class="pandanet-players">
+            <div><i class="stone black"></i><strong data-role="black"></strong><small data-role="black-clock"></small></div>
+            <div><i class="stone white"></i><strong data-role="white"></strong><small data-role="white-clock"></small></div>
+          </div>
+          <p data-role="turn" role="status"></p>
+          <canvas data-role="board" aria-label="PlayOK board" tabindex="0"></canvas>
+          <div class="pandanet-actions" data-role="watch" hidden>
+            <label>Observed move<input type="range" data-role="watch-move" min="0" max="0" value="0"></label>
+            <button type="button" data-role="watch-live">Jump to live</button>
+          </div>
+          <div class="pandanet-actions" data-role="seats" hidden>
+            <button type="button" data-command="sitBlack">Sit as Black</button>
+            <button type="button" data-command="sitWhite">Sit as White</button>
+            <button type="button" data-command="ready">Ready / Start</button>
+            <button type="button" data-command="stand">Stand up</button>
+          </div>
+          <form data-form="settings" hidden>
+            <div class="pandanet-fields">
+              <label>Board size<select name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select></label>
+              <label>Game type<select name="rated"><option value="0">Unrated</option><option value="1">Rated</option></select></label>
+            </div>
+            <button type="submit">Apply table settings</button>
+          </form>
+          <div class="pandanet-actions" data-role="controls" hidden>
+            <button type="button" data-command="pass">Pass</button>
+            <button type="button" data-command="done" hidden>Confirm score</button>
+            <button type="button" data-command="resumePlay" hidden>Resume play</button>
+            <button type="button" data-command="undo">Request undo</button>
+            <button type="button" data-command="resign">Resign</button>
+          </div>
+          <p data-role="undo-text" role="status" hidden></p>
+          <div class="pandanet-actions" data-role="undo" hidden>
+            <button type="button" data-command="acceptUndo">Accept undo</button>
+            <button type="button" data-command="declineUndo">Decline undo</button>
+          </div>
+          <div class="pandanet-actions" data-role="review" hidden>
+            <button type="button" class="pandanet-primary" data-command="review">Review finished game in Studio</button>
+            <button type="button" data-command="download">Download SGF</button>
+          </div>
+          <details class="online-chat">
+            <summary>Table chat</summary>
+            <div data-role="chat" role="log"></div>
+            <form data-form="chat">
+              <label>Message<input name="message" maxlength="400" required></label>
+              <button type="submit">Send to table</button>
+            </form>
+          </details>
+        </div>
+      </section>
+    </div>
+    <section class="pandanet-card online-signin" aria-label="Import PlayOK game">
+      <form id="playok-import">
+        <label>PlayOK game-record URL<input name="url" type="url" placeholder="https://www.playok.com/p/?g=go…" required></label>
+        <button type="submit" class="pandanet-primary">Review PlayOK game</button>
+      </form>
+      <p id="playok-import-error" class="online-error" role="alert" hidden></p>
+    </section>
+  </main>
   <main id="workspace">
     <section class="board-column" aria-label="Game board" id="board-panel" role="tabpanel">
       <div class="board-toolbar">
@@ -148,6 +559,9 @@
           <div class="comment-actions"><button data-action="annotations">Annotations</button><span id="annotation-summary"></span></div>
         </div>
         <div id="review-panel" role="tabpanel" aria-labelledby="review-tab" hidden>
+          <label class="review-focus">Review moves
+            <select id="review-focus"><option value="">Both players</option><option value="B">Black</option><option value="W">White</option></select>
+          </label>
           <div id="review-progress"></div>
           <p id="swing-caption" hidden>Biggest win-rate swings from the reviewed line</p>
           <div id="swing-list"></div>
@@ -169,7 +583,7 @@
           <button id="live" data-action="live" title="Start or stop live analysis (A)">Start analysis</button>
           <button id="review" data-action="review">Review game</button>
           <button id="ownership" data-action="ownership" title="Toggle the ownership heatmap">Ownership</button>
-          <select id="graph-mode" aria-label="Graph metric"><option value="winrate">Win rate</option><option value="scoreLead">Score lead</option></select>
+          <select id="graph-mode" aria-label="Graph metric"><option value="winrate">Black win rate</option><option value="winrateWhite">White win rate</option><option value="scoreLead">Score lead</option></select>
         </div>
         <div id="evaluation" class="evaluation">
           <div id="winrate-bar" aria-hidden="true"><i></i></div>

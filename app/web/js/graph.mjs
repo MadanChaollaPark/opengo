@@ -7,6 +7,7 @@ export const signed = (value, digits = 1) => Number.isFinite(value) ? (value >= 
 export const lead = value => Number.isFinite(value) ? value === 0 ? 'Even' : (value > 0 ? 'B+' : 'W+') + Math.abs(value).toFixed(1) : '—';
 export const swingChange = swing => signed(swing.change) + ' pp' +
   (Number.isFinite(swing.scoreChange) ? ' · ' + signed(swing.scoreChange) + ' pts' : '');
+export const graphWinrate = (rate, metric) => metric === 'winrateWhite' && Number.isFinite(rate) ? 1 - rate : rate;
 
 export function graphX(rect, count) {
   const left = 43;
@@ -59,13 +60,17 @@ export function drawGraph(canvas, line, results, current, metric, swings, major,
   const color = name => css.getPropertyValue('--' + name).trim();
   const top = 9;
   const bottom = Math.max(top + 5, rect.height - 21);
-  const values = line.map(({ id }) => results.get(id)?.rootInfo?.[metric]);
+  const winrate = metric !== 'scoreLead';
+  const values = line.map(({ id }) => {
+    const info = results.get(id)?.rootInfo;
+    return winrate ? graphWinrate(info?.winrate, metric) : info?.scoreLead;
+  });
   let maxLead = 0;
   if (metric === 'scoreLead') for (const value of values) {
     if (Number.isFinite(value)) maxLead = Math.max(maxLead, Math.abs(value));
   }
-  const extent = metric === 'winrate' ? .5 : Math.max(5, Math.ceil(maxLead / 5) * 5);
-  const center = metric === 'winrate' ? .5 : 0;
+  const extent = winrate ? .5 : Math.max(5, Math.ceil(maxLead / 5) * 5);
+  const center = winrate ? .5 : 0;
   const y = value => top + (center + extent - value) / (extent * 2) * (bottom - top);
   ctx.font = '10px system-ui';
   ctx.textBaseline = 'middle';
@@ -79,7 +84,7 @@ export function drawGraph(canvas, line, results, current, metric, swings, major,
     ctx.moveTo(left, ordinate); ctx.lineTo(right, ordinate); ctx.stroke();
     if (fraction === Math.trunc(fraction)) {
       ctx.fillStyle = color('muted');
-      ctx.fillText(metric === 'winrate' ? Math.round(value * 100) + '%' : value ? (value > 0 ? 'B+' : 'W+') + Math.abs(value) : '0', left - 7, ordinate);
+      ctx.fillText(winrate ? Math.round(value * 100) + '%' : value ? (value > 0 ? 'B+' : 'W+') + Math.abs(value) : '0', left - 7, ordinate);
     }
   }
   ctx.textAlign = 'center';
