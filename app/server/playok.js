@@ -116,8 +116,16 @@ class PlayOkSession {
       status: this.status, message: this.message, user: this.user,
       busy: !!this.busy, guest: this.guest,
       tables: [...this.tables.values()].sort((a, b) => (b.running - a.running) || a.id - b.id),
-      target: this.target, game: this.game, rooms: this.rooms, room: this.room,
+      target: this.target, game: this.game, savedGame: this.savedGame, rooms: this.rooms, room: this.room,
     };
+  }
+
+  saveGame(game) {
+    if (!game || !(game.moves.length || game.sgf || game.archive)) return;
+    const { id, title, width, height, rules, komi, black, white, initial, initialTurn, moves, ownColor, sgf, archive } = game;
+    const partial = game.phase !== 'finished';
+    this.savedGame = structuredClone({ id, title, width, height, rules, komi, black, white, initial, initialTurn,
+      moves, ownColor, sgf, archive, partial, result: partial ? null : game.result });
   }
 
   disconnect({ preserve = false } = {}) {
@@ -154,6 +162,7 @@ class PlayOkSession {
   async establish({ guest, name, password, resume }) {
     const connection = this.connect();
     this.connection = connection;
+    const deadline = resume ? setTimeout(() => connection.close(), 8000) : null;
     try {
       await connection.open(guest ? '' : name, guest ? '' : password, resume);
       for (let attempt = 0; this.status === 'connecting' && attempt < 4; attempt++) {
@@ -176,11 +185,12 @@ class PlayOkSession {
         }
       }
       throw error;
-    }
+    } finally { clearTimeout(deadline); }
   }
 
   lost(connection, error) {
     if (this.connection !== connection) return;
+    this.saveGame(this.game);
     this.disconnect({ preserve: true });
     this.status = 'disconnected';
     this.message = error.message;
@@ -235,6 +245,7 @@ class PlayOkSession {
     const game = this.game;
     switch (opcode) {
       case 74:
+        if (game.phase === 'finished') this.saveGame(game);
         this.target = null;
         this.game = null;
         break;
@@ -243,6 +254,7 @@ class PlayOkSession {
         break;
       case 88: {
         const [, , seatFlags, flags, position] = i;
+        game.tableConfirmed = true;
         game.ownColor = (seatFlags & 4) ? ['B', 'W'][position] ?? null : null;
         game.running = Boolean(flags & 1);
         if (game.running) {
@@ -297,6 +309,7 @@ class PlayOkSession {
       }
       case 91:
       case 92:
+        if (opcode === 91) game.movesConfirmed = true;
         game.wireMoves = opcode === 91 ? i.slice(2) : game.wireMoves.concat(i.slice(2));
         game.moves = decodeMoves(game.wireMoves, game.width);
         game.pending = false;
@@ -382,29 +395,46 @@ class PlayOkSession {
     finally { this.busy = false; }
   }
 
+  async reconnect() {
+    if (this.status !== 'disconnected' || !this.resume || !this.user) {
+      throw new OnlineError('Sign in to PlayOK again to restore the connection.');
+    }
+    const previous = this.game;
+    const id = this.target;
+    if (id) this.openTable(id);
+    const reopened = this.game;
+    const needsTableSync = () => this.game === reopened && (!reopened.tableConfirmed ||
+      (reopened.running && (!reopened.movesConfirmed || !reopened.tick)));
+    this.tables.clear();
+    this.status = 'connecting';
+    try {
+      await this.establish({ guest: this.guest, name: this.user.name, resume: this.resume });
+      if (!id || this.game !== reopened) return;
+      if (needsTableSync()) {
+        await this.connection.send([72, id, 1]);
+        const deadline = Date.now() + 3500;
+        while (this.connection && needsTableSync() && Date.now() < deadline) {
+          await delay(100);
+        }
+      }
+      if (!this.connection || needsTableSync()) {
+        throw new OnlineError('PlayOK could not restore the table. You can review the saved moves or sign out and try again.');
+      }
+    } catch (error) {
+      if (this.connection) this.lost(this.connection, error);
+      this.target = id;
+      this.game = previous;
+      throw error;
+    }
+  }
+
   async perform(body) {
     const { action } = body;
     if (action === 'login') return this.login(body);
-    if (action === 'reconnect') {
-      if (this.status !== 'disconnected' || !this.resume || !this.user) {
-        throw new OnlineError('Sign in to PlayOK again to restore the connection.');
-      }
-      const id = this.target;
-      this.status = 'connecting';
-      try {
-        await this.establish({ guest: this.guest, name: this.user.name, resume: this.resume });
-        if (id) {
-          this.openTable(id);
-          await this.connection.send([72, id, 1]);
-        }
-      } catch (error) {
-        if (this.connection) this.lost(this.connection, error);
-        throw error;
-      }
-      return;
-    }
+    if (action === 'reconnect') return this.reconnect();
     if (action === 'logout') {
       if (safeDisconnect(this.game) && this.connection) throw new OnlineError('Finish your current PlayOK game before signing out.');
+      if (this.game?.phase === 'finished') this.saveGame(this.game);
       if (this.target && this.connection) await this.connection.send([73, this.target]).catch(() => {});
       return this.disconnect();
     }
@@ -436,6 +466,7 @@ class PlayOkSession {
     if (action === 'leave') {
       if (safeDisconnect(game)) throw new OnlineError('Finish your current game before leaving the table.');
       await connection.send([73, game.id]);
+      if (game.phase === 'finished') this.saveGame(game);
       this.target = null;
       this.game = null;
       return;

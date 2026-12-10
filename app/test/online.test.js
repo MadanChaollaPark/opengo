@@ -222,6 +222,62 @@ test('PlayOK guest table seats the player, handles 9×9 moves and enters scoring
   assert.equal(session.game.result, 'W+5.5');
 });
 
+test('PlayOK preserves a partial record and restores the server-confirmed board on reconnect', async t => {
+  const first = new RelayFixture();
+  const resumed = new RelayFixture();
+  resumed.open = async () => {
+    await RelayFixture.prototype.open.call(resumed);
+    resumed.push({ i: [88, 103, 4, 1, 1] });
+    resumed.push({ i: [91, 103, 240, 321] });
+    resumed.push({ i: [90, 103, 5, 0, 8, 1, 2350, -1, 1, 2, 470, 460] });
+  };
+  const connections = [first, resumed];
+  const session = new PlayOkSession(() => connections.shift());
+  t.after(() => session.disconnect());
+  await session.action({ action: 'login', guest: true });
+  await session.action({ action: 'open', id: 103 });
+  await session.receive(first, { i: [88, 103, 4, 1, 1] });
+  await session.receive(first, { i: [91, 103, 240] });
+
+  session.lost(first, new Error('Connection closed'));
+  const saved = session.snapshot().savedGame;
+  assert.equal(saved.partial, true);
+  assert.equal(saved.ownColor, 'W');
+  assert.equal(saved.moves.length, 1);
+  const { onlineSgf } = await import('../web/js/online-board.mjs');
+  assert.match(onlineSgf(saved), /;B\[dd\]/);
+  assert.doesNotMatch(onlineSgf(saved), /RE\[/);
+
+  await session.action({ action: 'reconnect' });
+  assert.equal(session.status, 'online');
+  assert.equal(session.game.phase, 'playing');
+  assert.equal(session.game.ownColor, 'W');
+  assert.equal(session.game.moves.length, 2);
+  assert.equal(session.snapshot().savedGame.moves.length, 1);
+  assert.equal(resumed.sent.length, 0, 'do not reopen a table already restored during login');
+});
+
+test('PlayOK keeps saved moves after reconnect failure and sign-out', async t => {
+  const first = new RelayFixture();
+  const unavailable = new RelayFixture();
+  unavailable.open = async () => { throw new Error('Network unavailable'); };
+  const connections = [first, unavailable];
+  const session = new PlayOkSession(() => connections.shift());
+  t.after(() => session.disconnect());
+  await session.action({ action: 'login', guest: true });
+  await session.action({ action: 'open', id: 103 });
+  await session.receive(first, { i: [88, 103, 4, 1, 1] });
+  await session.receive(first, { i: [91, 103, 240] });
+  session.lost(first, new Error('Connection closed'));
+  await assert.rejects(session.action({ action: 'reconnect' }), /Network unavailable/);
+  assert.equal(session.snapshot().game.moves.length, 1);
+  await session.action({ action: 'logout' });
+  assert.equal(session.snapshot().status, 'offline');
+  assert.equal(session.snapshot().target, null);
+  assert.equal(session.snapshot().game, null);
+  assert.equal(session.snapshot().savedGame.moves.length, 1);
+});
+
 test('PlayOK shows both clocks from live table updates and ticks only the active seat', async () => {
   const { clockLabel } = await import('../web/js/online-board.mjs');
   const now = 100000;

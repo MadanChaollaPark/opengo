@@ -46,6 +46,8 @@ An OGS username and password can sign in directly from the local app. For browse
 
 Continue as a guest or sign in with a PlayOK account. Open a table to observe or take a seat, or create a table and pick the board size and game type before playing. OpenGo connects using PlayOK's HTTPS polling transport. Import an official finished-game URL of the form `https://www.playok.com/p/?g=go12345678` or open the finished guest game from its table to review the official record in Studio.
 
+If PlayOK disconnects, **Review saved game in Studio** and **Download saved SGF** use the moves OpenGo received before the disconnect. **Automatch** tries to reconnect first. It opens your existing game if PlayOK confirms it is still active, and can search the other signed-in servers if reconnecting fails.
+
 ### KGS Go Server
 
 Choose **KGS** and sign in with your KGS account. Open a live game to watch, or use **Enter Automatch** to look for an unrated game against another player. If you have no KGS rank, enter a kyu estimate before your first search. You can play and score on the board, then open a finished game in Studio for review or download it as SGF. KGS uses its HTTPS JSON interface.

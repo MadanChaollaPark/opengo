@@ -70,23 +70,26 @@ export class PlayOkView extends OnlineSessionView {
     if (['create', 'logout', 'reconnect'].includes(action)) return this.send(action);
     if (action === 'resign' && !window.confirm('Resign from this PlayOK game?')) return;
     if (action === 'done' && !window.confirm('Confirm the score and dead stones?')) return;
-    if (action === 'review' || action === 'download') return this.record(action);
+    if (action === 'reviewSaved' || action === 'downloadSaved') return this.record(action === 'downloadSaved', this.state.savedGame);
+    if ((action === 'review' || action === 'download') && this.state.game?.phase === 'finished') {
+      return this.record(action === 'download', this.state.game);
+    }
     if (action === 'sitBlack' || action === 'sitWhite') return this.gameAction('sit', { seat: action === 'sitBlack' ? 0 : 1 });
     return this.gameAction(action);
   }
 
-  async record(action) {
-    const game = this.state.game;
-    if (game?.phase !== 'finished') return;
+  async record(saveToDisk, game) {
+    if (!game) return;
     this.error('');
     try {
       let sgf = game.sgf;
-      let name = 'PlayOK-table-' + game.id + '.sgf';
+      let name = `PlayOK-table-${game.id}${game.partial ? '-partial' : ''}.sgf`;
       if (!sgf && game.archive) {
-        ({ sgf, name } = await archiveRecord('https://www.playok.com/p/?g=' + game.archive));
+        try { ({ sgf, name } = await archiveRecord('https://www.playok.com/p/?g=' + game.archive)); }
+        catch (error) { if (!game.moves.length) throw error; }
       }
       sgf ||= onlineSgf(game);
-      if (action === 'download') download(sgf, 'application/x-go-sgf', name);
+      if (saveToDisk) download(sgf, 'application/x-go-sgf', name);
       else this.openReview(sgf, name, game.ownColor);
     } catch (error) { this.error(error.message); }
   }
@@ -101,7 +104,7 @@ export class PlayOkView extends OnlineSessionView {
 
   render() {
     if (!this.visible) return;
-    const { status, message, game, user, guest, tables = [], rooms = [], room } = this.state;
+    const { status, message, game, savedGame, user, guest, tables = [], rooms = [], room } = this.state;
     const connected = status === 'online';
     const disconnected = status === 'disconnected';
     const busy = Boolean(this.working || this.state.busy);
@@ -113,6 +116,14 @@ export class PlayOkView extends OnlineSessionView {
     this.button('reconnect').hidden = !disconnected;
     this.button('reconnect').disabled = busy;
     const inGame = game?.ownColor && ['playing', 'scoring'].includes(game.phase);
+    const showSaved = savedGame && !(connected && inGame && game.id === savedGame.id);
+    this.role('saved-game').hidden = !showSaved;
+    if (showSaved) {
+      this.role('saved-title').textContent = 'Saved game · table #' + savedGame.id;
+      this.role('saved-details').textContent = savedGame.partial
+        ? `Partial record · ${savedGame.moves.length} moves received before disconnecting`
+        : `${savedGame.moves.length} moves from the finished game`;
+    }
     this.button('create').disabled = busy || !!game;
     this.button('logout').disabled = busy || (connected && !!inGame);
     this.button('guest').disabled = busy;
@@ -164,10 +175,10 @@ export class PlayOkView extends OnlineSessionView {
     this.button('ready').hidden = !game.ownColor;
     for (const action of ['sitBlack', 'sitWhite', 'stand', 'resign', 'acceptUndo', 'declineUndo']) this.button(action).disabled = !here;
     this.button('ready').disabled = !here || !table?.blackSeat || !table?.whiteSeat;
-    this.role('controls').hidden = !inGame;
-    this.role('review').hidden = !finished;
-    this.role('undo').hidden = !inGame || !game.undo;
-    this.role('undo-text').hidden = !inGame || !game.undo;
+    this.role('controls').hidden = !connected || !inGame;
+    this.role('review').hidden = !finished || (!connected && !!showSaved);
+    this.role('undo').hidden = !connected || !inGame || !game.undo;
+    this.role('undo-text').hidden = !connected || !inGame || !game.undo;
     this.role('undo-text').textContent = game.undo;
     this.button('pass').hidden = !playing;
     this.button('pass').disabled = !here || !yourTurn;

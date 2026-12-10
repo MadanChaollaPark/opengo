@@ -18,7 +18,7 @@ async function testSearch(react, callbacks = {}, overrides = {}) {
   const late = [];
   const statuses = [];
   const states = structuredClone(signedIn);
-  Object.assign(states, overrides);
+  Object.assign(states, structuredClone(overrides));
   await runAutomatch({
     interval: 2, timeout: 1000, signal: controller.signal,
     call: async (provider, { body } = {}) => {
@@ -116,6 +116,62 @@ test('a signed-in KGS account can win dashboard Automatch', async () => {
   assert.deepEqual(result.matches, ['kgs']);
   assert.ok(result.actions.some(([name, action]) => name === 'ogs' && action === 'cancelAutomatch'));
   assert.ok(result.actions.some(([name, action]) => name === 'pandanet' && action === 'cancelAutomatch'));
+});
+
+const interruptedPlayok = { ...signedIn.playok, status: 'disconnected', target: 179,
+  game: { id: 179, ownColor: 'W', phase: 'playing' } };
+
+test('dashboard returns to a still-active PlayOK game without joining any other queue', async () => {
+  const result = await testSearch((provider, body, states) => {
+    if (provider === 'playok' && body?.action === 'reconnect') states.playok.status = 'online';
+  }, {}, { playok: interruptedPlayok });
+  assert.deepEqual(result.matches, ['playok']);
+  assert.deepEqual(result.actions, [['playok', 'reconnect']]);
+});
+
+test('a failed PlayOK reconnect does not block Automatch on another server', async () => {
+  const result = await testSearch((provider, body, states) => {
+    if (provider === 'playok' && body?.action === 'reconnect') throw new Error('PlayOK unavailable');
+    nativeQueues(provider, body, states);
+    if (provider === 'ogs' && !body && states.ogs.search) {
+      states.ogs.search = null;
+      states.ogs.target = 123;
+      states.ogs.message = 'OGS found an opponent.';
+    }
+  }, {}, { playok: interruptedPlayok });
+  assert.deepEqual(result.matches, ['ogs']);
+  assert.deepEqual(result.actions.filter(([name]) => name === 'playok'), [['playok', 'reconnect']]);
+});
+
+test('dashboard leaves the recovered idle PlayOK table and can match at a new one', async () => {
+  const result = await testSearch((provider, body, states) => {
+    if (provider !== 'playok') return;
+    const state = states.playok;
+    if (body?.action === 'reconnect') {
+      state.status = 'online';
+      state.game.phase = 'finished';
+      state.tables = [{ id: 190, blackSeat: true, whiteSeat: false, black: 'Opponent', white: '',
+        settings: '5 min, 19, x', running: false }];
+    }
+    if (body?.action === 'leave') {
+      assert.equal(body.id, 179);
+      state.target = null;
+      state.game = null;
+    }
+    if (body?.action === 'open') {
+      assert.equal(body.id, 190);
+      state.target = 190;
+      state.game = { id: 190, rated: false, phase: 'waiting' };
+    }
+    if (body?.action === 'sit') {
+      state.game.ownColor = 'W';
+      state.tables[0].whiteSeat = true;
+    }
+    if (body?.action === 'ready') state.game.phase = 'playing';
+  }, {}, { playok: interruptedPlayok });
+  assert.deepEqual(result.matches, ['playok']);
+  assert.deepEqual(result.actions.filter(([name]) => name === 'playok'),
+    [['playok', 'reconnect'], ['playok', 'leave'], ['playok', 'open'], ['playok', 'sit'], ['playok', 'ready']]);
 });
 
 test('an existing manual queue is left alone', async () => {

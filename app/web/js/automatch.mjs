@@ -62,12 +62,39 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     if (result.status !== 'fulfilled') continue;
     const provider = servers[index];
     const state = result.value;
+    if (provider === 'playok' && (state.status === 'connecting' || (state.status === 'online' && state.busy && state.target != null))) {
+      onStatus('Wait for PlayOK to finish its current action.');
+      return;
+    }
+    if (provider === 'playok' && state.status === 'disconnected') continue;
     if (activeGame(state) || (provider === 'pandanet' && state.search?.phase === 'found')) {
       onStatus('A game is already in progress on ' + serverNames[provider] + '.');
       return;
     }
     if (state.search || state.outgoing) {
       onStatus('Finish or cancel the current request on ' + serverNames[provider] + ' first.');
+      return;
+    }
+  }
+
+  const playokIndex = servers.indexOf('playok');
+  const playokResult = states[playokIndex];
+  let recoveredPlayok = false;
+  if (playokResult.status === 'fulfilled' && playokResult.value.status === 'disconnected') {
+    status('playok', 'reconnecting');
+    try {
+      const state = await send('playok', 'reconnect');
+      states[playokIndex] = { status: 'fulfilled', value: state };
+      recoveredPlayok = state.status === 'online';
+      if (recoveredPlayok && activeGame(state)) {
+        found('playok');
+        return;
+      }
+    } catch {
+      status('playok', 'reconnect on the PlayOK tab');
+    }
+    if (search.aborted) {
+      onStatus(signal.aborted ? 'Automatch canceled.' : 'No game found before the search timed out.');
       return;
     }
   }
@@ -143,8 +170,15 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       status('playok', 'connecting as guest');
       state = await send('playok', 'login', { guest: true });
     }
-    if (state.status !== 'online' || state.target != null) {
-      status('playok', state.target != null ? 'leave your current table to search' : 'connect as guest to search');
+    if (state.status !== 'online') {
+      status('playok', state.status === 'disconnected' ? 'reconnect on the PlayOK tab' : 'connect as guest to search');
+      return;
+    }
+    if (state.target != null && (recoveredPlayok || state.game?.phase === 'finished')) {
+      state = await send('playok', 'leave', { id: state.target });
+    }
+    if (state.target != null) {
+      status('playok', 'leave your current table to search');
       return;
     }
     status('playok', 'looking for an unrated table');
@@ -161,7 +195,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     }
 
     function ownStarted(id, current) {
-      return current.game?.id === id && activeGame(current);
+      return current.status === 'online' && current.game?.id === id && activeGame(current);
     }
 
     const tableKey = ({ id, black, white }) => JSON.stringify([id, black, white]);
@@ -207,11 +241,11 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       } finally {
         if (winner !== 'playok') {
           state = await read('playok');
-          if (state.target === id && !ownStarted(id, state)) {
+          if (state.status === 'online' && state.target === id && !ownStarted(id, state)) {
             try { state = await send('playok', 'leave', { id }); }
             catch (error) {
               state = await read('playok');
-              if (state.target === id && !ownStarted(id, state)) {
+              if (state.status === 'online' && state.target === id && !ownStarted(id, state)) {
                 cleanupFailed = true;
                 throw error;
               }
