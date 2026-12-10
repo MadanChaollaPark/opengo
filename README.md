@@ -1,6 +1,6 @@
 # GoBan Studio
 
-GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, KGS, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
+GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, KGS, a launcher for Tygem's web game room, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
 
 ## Launch
 
@@ -49,6 +49,10 @@ Continue as a guest or sign in with a PlayOK account. Open a table to observe or
 ### KGS Go Server
 
 Choose **KGS** and sign in with your KGS account. Open a live game to watch, or use **Enter Automatch** to look for an unrated game against another player. If you have no KGS rank, enter a kyu estimate before your first search. You can play and score on the board, then open a finished game in Studio for review or download it as SGF. KGS uses its HTTPS JSON interface.
+
+### Tygem
+
+Choose **Tygem** under **Online play** to open Tygem's official browser game room in a new tab. Guests can watch games. To play, sign in on Tygem with the account you use in Tygem Go Lite. Gameplay and matchmaking take place in Tygem's game room. [Tygem web game room guide](https://m.tygem.com/notice/notice_view.html?seq=4995)
 
 ## Edit and review
 

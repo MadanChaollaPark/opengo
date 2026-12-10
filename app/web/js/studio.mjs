@@ -1106,6 +1106,7 @@ function showOnline(provider) {
   ogs.show(provider === 'ogs');
   playok.show(provider === 'playok');
   kgs.show(provider === 'kgs');
+  $('tygem').hidden = provider !== 'tygem';
   if (!provider) repaint();
 }
 
@@ -1171,6 +1172,7 @@ const actions = {
   'online-ogs': () => showOnline('ogs'),
   'online-playok': () => showOnline('playok'),
   'online-kgs': () => showOnline('kgs'),
+  'online-tygem': () => showOnline('tygem'),
   new: newGameDialog,
   open: () => $('file-picker').click(),
   'open-text': () => dialog('Open SGF text or URL', [field('SGF or URL', 'source', { type: 'textarea', required: '', placeholder: '(;FF[4]GM[1]SZ[19]…)' })], 'Open game', data => openText(data.source)),
@@ -1689,7 +1691,8 @@ resize.observe($('graph-wrap'));
 resize.observe($('tree-scroll'));
 window.addEventListener('resize', repaint);
 const onlineUrl = new URLSearchParams(window.location.search);
-if (Object.hasOwn(serverNames, onlineUrl.get('server'))) showOnline(onlineUrl.get('server'));
+const requestedServer = onlineUrl.get('server');
+if (Object.hasOwn(serverNames, requestedServer) || requestedServer === 'tygem') showOnline(requestedServer);
 else if (onlineUrl.get('pandanet') === '1') showOnline('pandanet');
 if (onlineUrl.get('server') === 'ogs' && onlineUrl.has('state') && (onlineUrl.has('code') || onlineUrl.has('error'))) {
   const state = onlineUrl.get('state');
