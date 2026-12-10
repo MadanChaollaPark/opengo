@@ -125,20 +125,23 @@ export class OnlineBoard {
   }
 }
 
-export function clockLabel(clock) {
+export function clockLabel(clock, now = Date.now()) {
   if (!clock || clock.seconds == null) return '';
-  const remaining = clock.expiration ? (clock.expiration - Date.now()) / 1000 : clock.seconds;
+  const delay = Math.max(0, (clock.startsAt ?? now) - now) / 1000;
+  const remaining = clock.countUp ? clock.seconds + Math.max(0, now - clock.startsAt) / 1000
+    : clock.expiration ? (clock.expiration - now) / 1000 - delay : clock.seconds;
   let value = remaining;
   let periods = clock.periods;
   if (clock.mainExpiration) {
-    const main = (clock.mainExpiration - Date.now()) / 1000;
+    const main = (clock.mainExpiration - now) / 1000;
     if (main > 0) value = main;
     else if (remaining > 0) {
       periods = Math.ceil(remaining / clock.periodSeconds);
       value = remaining - (periods - 1) * clock.periodSeconds;
     }
   } else if (!clock.expiration && value <= 0) value = clock.overtimeSeconds ?? value;
-  const seconds = Math.max(0, Math.ceil(value));
+  const seconds = Math.max(0, clock.countUp ? Math.floor(value) : Math.ceil(value));
   const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  if (delay) return `${time} · ${Math.ceil(delay)}s delay`;
   return time + (clock.movesLeft ? ' · ' + clock.movesLeft + ' stones' : periods ? ' · ' + periods + ' periods' : '');
 }

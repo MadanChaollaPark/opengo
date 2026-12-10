@@ -3,6 +3,8 @@
 const colors = ['B', 'W'];
 const WIRE_WIDTH = 19;
 const PASS = 400;
+const CLOCK_FIELD = 2;
+const CLOCK_TICK_MS = 200;
 
 function decodeMoves(words, size) {
   const moves = [];
@@ -46,20 +48,34 @@ function readPlayokState(i, size, now = Date.now()) {
   const clocks = {};
   const dead = [];
   let phase = 'playing';
+  let activeClock;
+  let confirmScore = false;
   for (let start = 5; start < end;) {
     const opcode = i[start];
     if (opcode === 1 || opcode === 2) {
       const span = opcode === 1 ? 3 : 4;
       if (start + span > end) break;
+      const ticks = i[start + 1];
       const clockState = i[start + 2];
-      if (clockState > -2) clocks.active = turn;
+      // Other negative states time a table status message, not the current player.
+      if (clockState >= -1 && Number.isInteger(ticks)) {
+        const seconds = (ticks & 0xffff) * CLOCK_TICK_MS / 1000;
+        const delay = opcode === 2 ? Math.max(0, i[start + 3]) * CLOCK_TICK_MS : 0;
+        const countUp = clockState === 1;
+        const startsAt = now + delay;
+        activeClock = {
+          seconds,
+          expiration: countUp ? null : startsAt + seconds * 1000,
+          ...(delay || countUp ? { startsAt, countUp } : {}),
+        };
+      }
       start += span;
     } else if (opcode === 3 || opcode === 4) {
       start += 2;
     } else if (opcode === 5) {
       if (start + 3 > end) break;
       if (i[start + 1] === 1 || i[start + 1] === 2) phase = 'scoring';
-      clocks.confirmScore = i[start + 1] === 2;
+      confirmScore = i[start + 1] === 2;
       start += 3 + i[start + 2];
     } else if (opcode === 6) {
       const count = i[start + 1];
@@ -73,21 +89,21 @@ function readPlayokState(i, size, now = Date.now()) {
       start += 3;
     } else break;
   }
-  const players = i[end];
-  if (players === 2) {
-    const values = end + 1 + players;
-    if (i.length >= values + players) {
-      for (let j = 0; j < 2; j++) {
-        const seconds = i[values + j] % 16384;
-        if (seconds < 0 || seconds > 8191) continue;
-        clocks[colors[j]] = {
-          seconds,
-          expiration: !finished && clocks.active === colors[j] ? now + seconds * 1000 : null,
-        };
+  // One list of field types is followed by one row of values for each player.
+  const fieldCount = i[end];
+  const values = end + 1 + fieldCount;
+  if (Number.isInteger(fieldCount) && fieldCount > 0 && values <= i.length) {
+    const clockColumn = i.slice(end + 1, values).indexOf(CLOCK_FIELD);
+    if (clockColumn !== -1) {
+      for (const [row, color] of colors.entries()) {
+        if (values + (row + 1) * fieldCount > i.length) break;
+        const seconds = i[values + row * fieldCount + clockColumn];
+        if (Number.isInteger(seconds) && seconds >= 0) clocks[color] = { seconds, expiration: null };
       }
     }
   }
-  return { turn, result, winner, finished, phase, dead, clocks, tick: now, confirmScore: !!clocks.confirmScore };
+  if (turn && activeClock && !finished && phase === 'playing') clocks[turn] = activeClock;
+  return { turn, result, winner, finished, phase, dead, clocks, tick: now, confirmScore };
 }
 
 module.exports = { decodeMoves, playokTable, readPlayokState, wirePoint, PASS };

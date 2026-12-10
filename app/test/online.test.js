@@ -192,10 +192,12 @@ test('PlayOK guest table seats the player, handles 9×9 moves and enters scoring
   assert.deepEqual(relay.sent.at(-1).i, [83, 103, 1]);
   relay.push({ i: [88, 103, 4, 1, 1] });
   relay.push({ i: [91, 103, 240] });
-  relay.push({ i: [90, 103, 5, 1, 8, 1, 4500, -1, 2, 1, 1, 490, 470] });
+  relay.push({ i: [90, 103, 5, 1, 8, 1, 2350, -1, 2, 1, 2, 0, 490, 0, 470] });
   await next();
   assert.equal(session.game.ownColor, 'W');
   assert.equal(session.game.turn, 'W');
+  assert.equal(session.game.clocks.B.seconds, 490);
+  assert.equal(session.game.clocks.W.seconds, 470);
   assert.equal(session.game.moves[0].point, 30);
   await assert.rejects(session.action({ action: 'leave', id: 103 }), /Finish your current game/);
   await session.action({ action: 'move', id: 103, revision: session.game.revision, point: 40 });
@@ -218,6 +220,35 @@ test('PlayOK guest table seats the player, handles 9×9 moves and enters scoring
   await next();
   assert.match(session.game.sgf, /RE\[W\+5\.5\]/);
   assert.equal(session.game.result, 'W+5.5');
+});
+
+test('PlayOK shows both clocks from live table updates and ticks only the active seat', async () => {
+  const { clockLabel } = await import('../web/js/online-board.mjs');
+  const now = 100000;
+  const blackTurn = [90, 179, 15, 0, 8, 3, 0, 1, 1898, -1, 7, -1, -1, 6, 0, 5, 0, 0,
+    2, 1, 2, 0, 380, 0, 273];
+  const whiteTurn = [90, 179, 15, 1, 8, 3, 0, 1, 1363, -1, 7, -1, -1, 6, 0, 5, 0, 0,
+    2, 1, 2, 0, 378, 0, 273];
+  const blackClocks = readPlayokState(blackTurn, 19, now).clocks;
+  assert.equal(clockLabel(blackClocks.B, now), '6:20');
+  assert.equal(clockLabel(blackClocks.B, now + 2000), '6:18');
+  assert.equal(clockLabel(blackClocks.W, now + 2000), '4:33');
+  const whiteClocks = readPlayokState(whiteTurn, 19, now + 2000).clocks;
+  assert.equal(clockLabel(whiteClocks.B, now + 4000), '6:18');
+  assert.equal(clockLabel(whiteClocks.W, now + 4000), '4:31');
+});
+
+test('PlayOK recognizes reordered clock fields, delayed starts, and status-only timers', async () => {
+  const { clockLabel } = await import('../web/js/online-board.mjs');
+  const now = 100000;
+  const delayed = readPlayokState([90, 103, 6, 0, 8, 2, 50, -1, 25, 2, 2, 1, 10, 32, 20, 44], 19, now).clocks;
+  assert.equal(clockLabel(delayed.B, now + 3000), '0:10 · 2s delay');
+  assert.equal(clockLabel(delayed.B, now + 6000), '0:09');
+  assert.equal(clockLabel(delayed.W, now + 6000), '0:20');
+  const countUp = readPlayokState([90, 103, 5, 1, 8, 1, 26, 1, 1, 2, 90, 5], 19, now).clocks;
+  assert.equal(clockLabel(countUp.W, now + 1500), '0:06');
+  const status = readPlayokState([90, 103, 5, 1, 8, 1, 50, -4, 1, 1, 15, 25], 19, now).clocks;
+  assert.deepEqual(status, {}, 'scores are never presented as clocks');
 });
 
 test('PlayOK distinguishes captures from normal coordinates and decodes dead group rows', () => {
