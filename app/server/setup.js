@@ -9,7 +9,7 @@ const { promisify } = require('node:util');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const readline = require('node:readline');
-const { ENGINE_DIR, INSTALL_FILE, DEFAULTS, atomicWrite, installedEngine } = require('./config');
+const { ENGINE_DIR, INSTALL_FILE, MANAGED_EXECUTABLE, DEFAULTS, atomicWrite, installedEngine } = require('./config');
 
 const run = promisify(childProcess.execFile);
 const VERSION_TIMEOUT = process.platform === 'darwin' ? 60000 : 15000;
@@ -196,9 +196,9 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
   const track = (stage, start, end) => (bytes, total) =>
     progress(stage, start + (total ? Math.min(bytes / total, 1) : 0) * (end - start), { bytes, total });
   try {
-    const bundled = process.arch === 'x64' && ARCHIVES[process.platform];
-    let systemExecutable;
-    if (!bundled) {
+    const bundled = !MANAGED_EXECUTABLE && process.arch === 'x64' && ARCHIVES[process.platform];
+    let systemExecutable = MANAGED_EXECUTABLE;
+    if (!bundled && !systemExecutable) {
       if (process.platform === 'darwin') {
         try {
           const { stdout } = await run('brew', ['--prefix'], { timeout: 10000, signal });

@@ -6,8 +6,11 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 const APP_DIR = path.resolve(__dirname, '..');
-const ENGINE_DIR = path.join(APP_DIR, 'engine');
-const SETTINGS_FILE = path.join(APP_DIR, 'data', 'settings.json');
+const STATE_DIR = process.env.OPENGO_STATE_DIR ? path.resolve(process.env.OPENGO_STATE_DIR) : APP_DIR;
+const ENGINE_DIR = path.join(STATE_DIR, 'engine');
+const SETTINGS_FILE = path.join(STATE_DIR, 'data', 'settings.json');
+const MANAGED_EXECUTABLE = process.env.OPENGO_KATAGO_EXECUTABLE
+  ? path.resolve(process.env.OPENGO_KATAGO_EXECUTABLE) : null;
 const INSTALL_FILE = path.join(ENGINE_DIR, 'install.json');
 const RULES = ['japanese', 'chinese', 'korean', 'aga', 'tromp-taylor', 'new-zealand'];
 const DEFAULTS = Object.freeze({
@@ -85,6 +88,7 @@ function saveSettings(settings) {
 function installedEngine() {
   try {
     const install = JSON.parse(fs.readFileSync(INSTALL_FILE, 'utf8'));
+    if (MANAGED_EXECUTABLE) install.executable = MANAGED_EXECUTABLE;
     if ([install.executable, install.model, install.config].every(file => fs.statSync(file).isFile())) {
       return install;
     }
@@ -109,6 +113,6 @@ function engineSettings(settings) {
 }
 
 module.exports = {
-  APP_DIR, ENGINE_DIR, INSTALL_FILE, RULES, DEFAULTS, InputError, numberField,
+  APP_DIR, ENGINE_DIR, INSTALL_FILE, MANAGED_EXECUTABLE, RULES, DEFAULTS, InputError, numberField,
   loadSettings, validateSettings, saveSettings, atomicWrite, installedEngine, engineSettings,
 };
