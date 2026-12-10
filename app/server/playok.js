@@ -466,6 +466,8 @@ class PlayOkSession {
     if (action === 'leave') {
       if (safeDisconnect(game)) throw new OnlineError('Finish your current game before leaving the table.');
       await connection.send([73, game.id]);
+      if (this.game !== game) return;
+      if (safeDisconnect(game)) throw new OnlineError('Your PlayOK game started while leaving the table.');
       if (game.phase === 'finished') this.saveGame(game);
       this.target = null;
       this.game = null;

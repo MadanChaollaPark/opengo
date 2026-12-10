@@ -95,8 +95,7 @@ test('KGS sends its Automatch preferences and opens the game selected by KGS', a
   assert.equal(posts.at(-1).estimatedRank, '3k');
   await session.action({ action: 'cancelAutomatch' });
   assert.equal(posts.at(-1).type, 'AUTOMATCH_CANCEL');
-  assert.equal(session.snapshot().search, null);
-  await session.action({ action: 'automatch' });
+  assert.equal(session.snapshot().search.phase, 'canceling');
   messages({ type: 'AUTOMATCH_STATUS', enabled: false }, joined);
   await tick();
   assert.equal(session.snapshot().search, null);

@@ -258,6 +258,7 @@ class OgsSession {
       return;
     }
     if (type === 'automatch/entry' && data?.uuid) {
+      if (this.search?.uuid === data.uuid && this.search.phase === 'canceling') return;
       this.search = { uuid: data.uuid, phase: 'searching' };
       return;
     }
@@ -462,7 +463,7 @@ class OgsSession {
     if (action === 'cancelAutomatch') {
       if (!this.search) throw new OnlineError('There is no OGS search to cancel.');
       this.send('automatch/cancel', { uuid: this.search.uuid });
-      this.search = null;
+      if (this.search) this.search = { ...this.search, phase: 'canceling' };
       return;
     }
     if (action === 'invites') {

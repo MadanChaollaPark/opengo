@@ -20,10 +20,10 @@ async function testSearch(react, callbacks = {}, overrides = {}) {
   const states = structuredClone(signedIn);
   Object.assign(states, structuredClone(overrides));
   await runAutomatch({
-    interval: 2, timeout: 1000, signal: controller.signal,
+    interval: 2, settleDelay: 20, timeout: 1000, signal: controller.signal,
     call: async (provider, { body } = {}) => {
       if (body) actions.push([provider, body.action]);
-      react(provider, body, states, controller);
+      await react(provider, body, states, controller);
       return structuredClone(states[provider]);
     },
     onMatch: provider => { matches.push(provider); callbacks.match?.(provider, states); },
@@ -116,6 +116,45 @@ test('a signed-in KGS account can win dashboard Automatch', async () => {
   assert.deepEqual(result.matches, ['kgs']);
   assert.ok(result.actions.some(([name, action]) => name === 'ogs' && action === 'cancelAutomatch'));
   assert.ok(result.actions.some(([name, action]) => name === 'pandanet' && action === 'cancelAutomatch'));
+});
+
+test('Automatch cancels all losing queues when one start is delayed and another response is lost', async () => {
+  let finishKgsStart;
+  const kgsStart = new Promise(resolve => { finishKgsStart = resolve; });
+  let kgsCancels = 0;
+  const result = await testSearch(async (provider, body, states) => {
+    nativeQueues(provider, body, states);
+    if (provider === 'pandanet' && body?.action === 'automatch') throw new Error('Response lost');
+    if (provider === 'kgs' && body?.action === 'automatch') await kgsStart;
+    if (provider === 'kgs' && body?.action === 'cancelAutomatch' && ++kgsCancels === 1) {
+      states.kgs.search = { phase: 'canceling' };
+    }
+    if (provider === 'ogs' && !body && states.ogs.search) {
+      states.ogs.search = null;
+      states.ogs.target = 123;
+      states.ogs.message = 'OGS found an opponent.';
+    }
+  }, { match: () => finishKgsStart() }, { kgs: { status: 'online', user: { rank: '3k' } } });
+  assert.deepEqual(result.matches, ['ogs']);
+  assert.ok(result.actions.some(([provider, action]) => provider === 'pandanet' && action === 'cancelAutomatch'));
+  assert.equal(kgsCancels, 2);
+  assert.match(result.statuses.at(-1), /Other searches closed/);
+});
+
+test('Automatch surfaces a late game and names a provider that never confirms cancellation', async () => {
+  const result = await testSearch((provider, body, states) => {
+    nativeQueues(provider, body, states);
+    if (provider === 'ogs' && !body && states.ogs.search) {
+      states.ogs.search = null;
+      states.ogs.target = 123;
+      states.ogs.message = 'OGS found an opponent.';
+    }
+    if (provider === 'pandanet' && body?.action === 'cancelAutomatch') states.pandanet.search = { phase: 'found' };
+    if (provider === 'kgs' && body?.action === 'cancelAutomatch') states.kgs.search = { phase: 'canceling' };
+  }, {}, { kgs: { status: 'online', user: { rank: '3k' } } });
+  assert.deepEqual(result.matches, ['ogs']);
+  assert.deepEqual(result.late, ['pandanet']);
+  assert.match(result.statuses.at(-1), /Could not confirm cancellation on KGS Go Server/);
 });
 
 const interruptedPlayok = { ...signedIn.playok, status: 'disconnected', target: 179,

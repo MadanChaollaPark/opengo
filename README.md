@@ -23,7 +23,7 @@ The manual server starts an installed engine automatically. If the engine is mis
 
 Open **Online play** in the toolbar and choose a server. Connections are independent. Use **Back to Studio** to edit or analyze an SGF with your online connections still open. From a finished game, use **Review finished game in Studio** to see KataGo's win-rate graph and largest drops for each color. The provider can also supply an SGF download.
 
-Use **Automatch** in the toolbar to search from the dashboard. OpenGo enters the queues for signed-in Pandanet, OGS, and KGS sessions and checks PlayOK for an open unrated table, using a guest connection if needed. Pandanet uses the current room and first listed time control. OGS searches for a live 19×19 game. OpenGo opens the first game it detects and cancels the other searches. If two servers start games before cancellation reaches them, the dashboard gives you a link to the additional game.
+Use **Automatch** in the toolbar to search from the dashboard. OpenGo enters the queues for signed-in Pandanet, OGS, and KGS sessions and checks PlayOK for an open unrated table, using a guest connection if needed. Pandanet uses the current room and first listed time control. OGS searches for a live 19×19 game. OpenGo opens the first game it detects, cancels the other searches, and names any server where it cannot confirm cancellation. If another server starts a game before its search closes, the dashboard gives you a link to that game.
 
 ### Pandanet
 

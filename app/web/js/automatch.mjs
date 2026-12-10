@@ -18,13 +18,15 @@ function pause(ms, signal) {
   });
 }
 
-export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, call = api, interval = 300, timeout = 180000 }) {
+export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, call = api,
+  interval = 300, timeout = 180000, settleDelay = 1200 }) {
   const stop = new AbortController();
   const search = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(timeout)]);
   const notes = new Map();
   const pending = new Map();
+  const unconfirmed = new Set();
+  const matches = new Set();
   let winner;
-  let cleanupFailed = false;
 
   function status(provider, detail) {
     notes.set(provider, detail);
@@ -35,7 +37,8 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
 
   function found(provider) {
     pending.delete(provider);
-    if (winner === provider) return;
+    if (matches.has(provider)) return;
+    matches.add(provider);
     if (winner || signal.aborted) {
       onLateMatch(provider);
       return;
@@ -45,7 +48,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     onMatch(provider);
   }
 
-  const read = provider => call(provider);
+  const read = (provider, signal) => call(provider, { signal });
   const send = (provider, action, body, keepalive) => call(provider, { method: 'POST', body: { action, ...body }, keepalive });
   function pagehide() {
     stop.abort();
@@ -53,7 +56,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       void send(provider, action, body, true).catch(() => {});
     }
   }
-  const states = await Promise.allSettled(servers.map(read));
+  const states = await Promise.allSettled(servers.map(provider => read(provider, search)));
   if (search.aborted) {
     onStatus(signal.aborted ? 'Automatch canceled.' : 'No game found before the search timed out.');
     return;
@@ -99,6 +102,23 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     }
   }
 
+  async function closeQueue(provider, matched, state) {
+    const check = () => read(provider, AbortSignal.timeout(3000)).catch(() => null);
+    state ??= await check();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (state && matched(state)) return found(provider);
+      if (state?.status === 'online' && ['searching', 'canceling'].includes(state.search?.phase)) {
+        state = await send(provider, 'cancelAutomatch').catch(() => null);
+        if (state && matched(state)) return found(provider);
+      }
+      await pause(Math.max(interval, settleDelay));
+      state = await check();
+      if (state && matched(state)) return found(provider);
+      if (state?.status === 'online' && !state.search) return;
+    }
+    unconfirmed.add(provider);
+  }
+
   async function queue(provider, initial) {
     if (initial.status !== 'online' || (provider === 'pandanet' ? initial.guest : !initial.user)) {
       status(provider, 'sign in to search');
@@ -113,7 +133,8 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     const matched = state => isPandanet
       ? state.search?.phase === 'found' || (state.game?.id !== existingGameId && activeGame(state))
       : state.target !== existingGameId && (activeGame(state) || (provider === 'ogs' && state.message === 'OGS found an opponent.'));
-    let entered = false;
+    let attempted = false;
+    let state;
     try {
       let options = { size: 19, speed: 'live', rankDiff: 4 };
       if (isPandanet) {
@@ -121,9 +142,14 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
         options = { preset: state.matchPresets[0].id, weaker: 4, stronger: 4, rated: false };
       }
       if (search.aborted) return;
-      let state = await send(provider, 'automatch', provider === 'kgs' ? {} : options);
-      entered = true;
       pending.set(provider, ['cancelAutomatch']);
+      attempted = true;
+      try { state = await send(provider, 'automatch', provider === 'kgs' ? {} : options); }
+      catch (error) {
+        // Rejections leave existing requests alone. A lost response may have queued this one.
+        if (error.status >= 400 && error.status < 500) attempted = false;
+        throw error;
+      }
       status(provider, 'searching');
       do {
         if (matched(state)) {
@@ -136,31 +162,11 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
           break;
         }
         await pause(interval, search);
-        state = await read(provider);
+        if (!search.aborted) state = await read(provider, search);
       } while (true);
     } finally {
-      if (entered && winner !== provider) {
-        try {
-          let state = await read(provider);
-          if (!matched(state) && state.search?.phase === 'searching') {
-            try { state = await send(provider, 'cancelAutomatch'); }
-            catch (error) {
-              state = await read(provider);
-              if (!matched(state) && state.search?.phase === 'searching') throw error;
-            }
-          }
-          // A service can accept a match while the cancellation is in flight.
-          if (!matched(state) && search.aborted) {
-            await pause(Math.max(interval, 1200));
-            state = await read(provider);
-          }
-          if (matched(state)) found(provider);
-          else if (state.search?.phase === 'searching') throw new Error('Queue is still active after cancellation.');
-        } catch {
-          cleanupFailed = true;
-          status(provider, 'check the active queue');
-        } finally { pending.delete(provider); }
-      }
+      try { if (attempted && winner !== provider) await closeQueue(provider, matched, state); }
+      finally { pending.delete(provider); }
     }
   }
 
@@ -174,7 +180,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       status('playok', state.status === 'disconnected' ? 'reconnect on the PlayOK tab' : 'connect as guest to search');
       return;
     }
-    if (state.target != null && (recoveredPlayok || state.game?.phase === 'finished')) {
+    if (!search.aborted && state.target != null && (recoveredPlayok || state.game?.phase === 'finished')) {
       state = await send('playok', 'leave', { id: state.target });
     }
     if (state.target != null) {
@@ -187,7 +193,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     async function waitFor(id, accept, seconds = 4) {
       const end = Date.now() + seconds * 1000;
       do {
-        state = await read('playok');
+        state = await read('playok', search);
         if (state.status !== 'online' || state.game?.id !== id || search.aborted || accept(state)) return state;
         await pause(interval, search);
       } while (!search.aborted && Date.now() < end);
@@ -204,7 +210,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
         /,\s*x(?:\s*,|\s*$)/i.test(entry.settings) && !tried.has(tableKey(entry)));
       if (!table) {
         await pause(interval, search);
-        if (!search.aborted) state = await read('playok');
+        if (!search.aborted) state = await read('playok', search);
         continue;
       }
 
@@ -212,8 +218,8 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       tried.add(tableKey(table));
       try {
         if (table.black === state.user?.name || table.white === state.user?.name) continue;
-        state = await send('playok', 'open', { id });
         pending.set('playok', ['leave', { id }]);
+        state = await send('playok', 'open', { id });
         await waitFor(id, current => current.game.rated != null);
         const fresh = state.tables.find(entry => entry.id === id);
         if (search.aborted || state.game?.id !== id || state.game.rated !== false || !fresh ||
@@ -239,22 +245,26 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       } catch (error) {
         if (state.status !== 'online') throw error;
       } finally {
-        if (winner !== 'playok') {
-          state = await read('playok');
-          if (state.status === 'online' && state.target === id && !ownStarted(id, state)) {
-            try { state = await send('playok', 'leave', { id }); }
-            catch (error) {
-              state = await read('playok');
-              if (state.status === 'online' && state.target === id && !ownStarted(id, state)) {
-                cleanupFailed = true;
-                throw error;
+        try {
+          if (winner !== 'playok') {
+            state = await read('playok');
+            for (let attempt = 0; attempt < 3 && state.status === 'online' && state.target === id && !ownStarted(id, state); attempt++) {
+              try { state = await send('playok', 'leave', { id }); }
+              catch {
+                await pause(interval);
+                state = await read('playok');
               }
             }
+            if (ownStarted(id, state)) found('playok');
+            else if (state.target === id) unconfirmed.add('playok');
           }
-          if (ownStarted(id, state)) found('playok');
-        }
-        pending.delete('playok');
-        if (!search.aborted) status('playok', 'looking for an unrated table');
+        } catch (error) {
+          unconfirmed.add('playok');
+          throw error;
+        } finally { pending.delete('playok'); }
+        if (unconfirmed.has('playok')) {
+          status('playok', 'could not confirm leaving the table');
+        } else if (!search.aborted) status('playok', 'looking for an unrated table');
       }
     }
   }
@@ -275,7 +285,13 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     globalThis.window?.removeEventListener('pagehide', pagehide);
   }
 
-  if (cleanupFailed) onStatus((winner ? serverNames[winner] + ' found a game. ' : '') + 'Check the other server tabs for an active search or table.');
+  if (unconfirmed.size) {
+    const names = servers.filter(provider => unconfirmed.has(provider)).map(provider => serverNames[provider]);
+    onStatus((winner ? serverNames[winner] + ' found a game. ' : '') + 'Could not confirm cancellation on ' + names.join(', ') + '.');
+  } else if (winner) {
+    onStatus(serverNames[winner] + ' found a game. Other searches closed.' +
+      (matches.size > 1 ? ' A game also started during cancellation.' : ''));
+  }
   else if (!winner && signal.aborted) onStatus('Automatch canceled.');
   else if (!winner && search.aborted) onStatus('No game found before the search timed out.');
 }

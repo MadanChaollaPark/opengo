@@ -96,7 +96,9 @@ test('OGS signed-in session scopes credentials and accepts authoritative move ev
   assert.deepEqual(session.game.dead, [20]);
   await session.action({ action: 'automatch', speed: 'live', size: 13, rankDiff: 3 });
   assert.equal(socket.frames.find(frame => frame[0] === 'automatch/find_match')[1].size_speed_options[0].size, '13x13');
+  const { uuid } = session.search;
   await session.action({ action: 'cancelAutomatch' });
+  socket.push(['automatch/cancel', { uuid }]);
   assert.equal(session.search, null);
   assert.equal(requests[1][0], '/api/v0/login');
 });
@@ -178,6 +180,37 @@ class RelayFixture {
     else this.queue.push(frame);
   }
 }
+
+test('OGS waits for the matching server event before reporting a canceled queue', async t => {
+  const session = new OgsSession();
+  t.after(() => session.disconnect());
+  const socket = session.socket = new OgsSocket(() => ({}));
+  session.status = 'online';
+  session.user = { id: 18, name: 'Sora' };
+  await new Promise(resolve => queueMicrotask(resolve));
+  await session.action({ action: 'automatch', size: 19, speed: 'live', rankDiff: 4 });
+  const { uuid } = session.search;
+  await session.action({ action: 'cancelAutomatch' });
+  assert.deepEqual(socket.frames.at(-1), ['automatch/cancel', { uuid }]);
+  assert.equal(session.search.phase, 'canceling');
+  session.receive(['automatch/entry', { uuid }]);
+  session.receive(['automatch/cancel', { uuid: 'different-search' }]);
+  assert.equal(session.search.phase, 'canceling');
+  session.receive(['automatch/cancel', { uuid }]);
+  assert.equal(session.search, null);
+});
+
+test('PlayOK keeps a game that starts while leaving a matchmaking table', async t => {
+  const relay = new RelayFixture();
+  const session = new PlayOkSession(() => relay);
+  t.after(() => session.disconnect());
+  await session.action({ action: 'login', guest: true });
+  await session.action({ action: 'open', id: 103 });
+  relay.send = async () => { await session.receive(relay, { i: [88, 103, 4, 1, 1] }); };
+  await assert.rejects(session.action({ action: 'leave', id: 103 }), /game started/);
+  assert.equal(session.snapshot().game.ownColor, 'W');
+  assert.equal(session.snapshot().game.phase, 'playing');
+});
 
 test('PlayOK guest table seats the player, handles 9×9 moves and enters scoring', async t => {
   const relay = new RelayFixture();

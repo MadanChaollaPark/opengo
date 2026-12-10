@@ -212,7 +212,7 @@ class KgsSession {
       if (!this.user.rank && !rankedEstimate.test(estimate)) {
         throw new OnlineError('Choose your estimated rank on the KGS tab first.', 400);
       }
-      this.search = { phase: 'searching' };
+      const search = this.search = { phase: 'searching' };
       try {
         await send('AUTOMATCH_CREATE', { maxHandicap: 4,
           ...(rankedEstimate.test(estimate) ? { estimatedRank: estimate } : {}),
@@ -220,16 +220,17 @@ class KgsSession {
           blitzOk: false, fastOk: true, mediumOk: true, unrankedOk: true });
         if (rankedEstimate.test(estimate)) this.estimate = estimate;
       } catch (error) {
-        this.search = null;
+        // A transport failure can occur after KGS has already queued the search.
+        if (this.search === search && error.status !== 502) this.search = null;
         throw error;
       }
       return;
     }
     if (action === 'cancelAutomatch') {
-      if (!this.search) throw new OnlineError('There is no KGS search to cancel.');
-      this.search = null;
-      clearTimeout(this.settling);
-      return send('AUTOMATCH_CANCEL');
+      if (!this.search || this.search.phase === 'settling') throw new OnlineError('There is no KGS search to cancel.');
+      await send('AUTOMATCH_CANCEL');
+      if (this.search?.phase === 'searching') this.search = { phase: 'canceling' };
+      return;
     }
     if (!game || game.id !== body.id) throw new OnlineError('Open a KGS game first.');
     const channelId = game.id;

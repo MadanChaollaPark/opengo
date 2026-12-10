@@ -1136,7 +1136,7 @@ async function toggleAutomatch() {
     onStatus: automatchStatus,
     onMatch(provider) {
       button.disabled = true;
-      automatchStatus(serverNames[provider] + ' found a game.');
+      automatchStatus(serverNames[provider] + ' found a game. Closing other searches…');
       showOnline(provider);
     },
     onLateMatch(provider) {
