@@ -10,7 +10,7 @@ const signedIn = {
   kgs: { status: 'offline' },
 };
 
-async function testSearch(react, callbacks = {}, overrides = {}) {
+async function testSearch(react, callbacks = {}, overrides = {}, options = {}) {
   const { runAutomatch } = await import('../web/js/automatch.mjs');
   const controller = new AbortController();
   const actions = [];
@@ -20,7 +20,7 @@ async function testSearch(react, callbacks = {}, overrides = {}) {
   const states = structuredClone(signedIn);
   Object.assign(states, structuredClone(overrides));
   await runAutomatch({
-    interval: 2, settleDelay: 20, timeout: 1000, signal: controller.signal,
+    ...options, interval: 2, settleDelay: 20, timeout: 1000, signal: controller.signal,
     call: async (provider, { body } = {}) => {
       if (body) actions.push([provider, body.action]);
       await react(provider, body, states, controller);
@@ -168,18 +168,36 @@ test('dashboard returns to a still-active PlayOK game without joining any other 
   assert.deepEqual(result.actions, [['playok', 'reconnect']]);
 });
 
-test('a failed PlayOK reconnect does not block Automatch on another server', async () => {
-  const result = await testSearch((provider, body, states) => {
+test('a failed reconnect cannot silently start a second game on a different server', async () => {
+  const result = await testSearch((provider, body) => {
     if (provider === 'playok' && body?.action === 'reconnect') throw new Error('PlayOK unavailable');
-    nativeQueues(provider, body, states);
-    if (provider === 'ogs' && !body && states.ogs.search) {
-      states.ogs.search = null;
-      states.ogs.target = 123;
-      states.ogs.message = 'OGS found an opponent.';
-    }
   }, {}, { playok: interruptedPlayok });
-  assert.deepEqual(result.matches, ['ogs']);
-  assert.deepEqual(result.actions.filter(([name]) => name === 'playok'), [['playok', 'reconnect']]);
+  assert.deepEqual(result.matches, []);
+  assert.deepEqual(result.actions, [['playok', 'reconnect']]);
+  assert.match(result.statuses.at(-1), /may still be active/);
+});
+
+test('Pandanet toolbar honors the open form and never seats a PlayOK guest or enters another queue', async () => {
+  const pandanetOptions = { preset: 2, weaker: 0, stronger: 2, rated: true };
+  const result = await testSearch((provider, body, states, controller) => {
+    if (body?.action === 'automatch') {
+      const { requestId, ...settings } = body;
+      assert.ok(requestId);
+      assert.deepEqual(settings, { action: 'automatch', ...pandanetOptions });
+      controller.abort();
+    }
+    nativeQueues(provider, body, states);
+  }, {}, { playok: { status: 'offline' } }, { pandanetOnly: true, pandanetOptions });
+  assert.deepEqual(result.actions, [['pandanet', 'automatch'], ['pandanet', 'cancelAutomatch']]);
+  assert.equal(result.statuses.at(-1), 'Automatch canceled.');
+});
+
+test('Pandanet can reopen a game number from a previous finished game', async () => {
+  const result = await testSearch((provider, body, states) => {
+    if (body?.action === 'automatch') states.pandanet.game.phase = 'playing';
+  }, {}, { pandanet: { ...signedIn.pandanet, game: { id: 44, ownColor: 'W', phase: 'finished' } } },
+  { pandanetOnly: true });
+  assert.deepEqual(result.matches, ['pandanet']);
 });
 
 test('dashboard leaves the recovered idle PlayOK table and can match at a new one', async () => {

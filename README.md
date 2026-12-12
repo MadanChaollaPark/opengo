@@ -28,9 +28,11 @@ Use **Automatch** in the toolbar to search from the dashboard. OpenGo enters the
 ### Pandanet
 
 1. Continue as a guest to watch games, or sign in with your Pandanet ID to play. Sign out of another Pandanet client first if the account is already online.
-2. Choose **Find opponent** to enter Pandanet's Automatch queue with your preferred time control, rank range, and rated-only setting. You can also choose a room and challenge a particular player. To receive direct challenges, enable **Accept challenges**. The **Players** list shows each player's recorded wins divided by wins plus losses.
+2. Use **Pandanet Automatch** on the Pandanet tab to search only this server. Open **Find opponent** to set the board size, time control, rank range and rated-only preference. A room can fix the board size. **Start search** keeps the request open until you cancel or the server ends it. The toolbar search times out after three minutes. Leaving **Rated only** unchecked allows rated games too. You can also choose a room and challenge a particular player. To receive direct challenges, enable **Accept challenges**. The **Players** list shows each player's recorded wins divided by wins plus losses.
 3. Play on the board or use the arrow keys and Enter. After three consecutive passes, click dead groups and confirm the score. **Stored games** lists adjourned matches you can resume when your opponent is online.
 4. Select **Review finished game in Studio** for the KataGo win-rate graph, biggest drops for your color, and suggested variations. You can also download the finished game as SGF.
+
+**Search confirmed** means Pandanet has accepted your request. OpenGo checks the server queue about every 30 seconds and displays **Listed on Pandanet** while it can verify your entry. Other entries are counted across all ranks and rooms for the selected board and time. An entry may be ineligible for your game. If the count is low, cancel, then try a different time control.
 
 Use the move slider to replay a game you are watching and **Jump to live** to return to the current position. Sign in to open a player profile, manage your Pandanet friends and ignored players, send messages, or start a public teaching board from **Chat and broadcast**. **Pair Go** enters Pandanet's four-player matchmaking queue. **Shared reviews** creates a remote review board or joins a review by number. **Game records** opens Pandanet's Net Social Plaza.
 
@@ -46,7 +48,7 @@ An OGS username and password can sign in directly from the local app. For browse
 
 Continue as a guest or sign in with a PlayOK account. Open a table to observe or take a seat, or create a table and pick the board size and game type before playing. OpenGo connects using PlayOK's HTTPS polling transport. Import an official finished-game URL of the form `https://www.playok.com/p/?g=go12345678` or open the finished guest game from its table to review the official record in Studio.
 
-If PlayOK disconnects, **Review saved game in Studio** and **Download saved SGF** use the moves OpenGo received before the disconnect. **Automatch** tries to reconnect first. It opens your existing game if PlayOK confirms it is still active, and can search the other signed-in servers if reconnecting fails.
+If PlayOK disconnects, **Review saved game in Studio** and **Download saved SGF** use the moves OpenGo received before the disconnect. **Automatch** tries to reconnect first. It reopens a confirmed active game. If the connection fails while a game might still be active, reconnect or sign out of PlayOK before searching again.
 
 ### KGS Go Server
 

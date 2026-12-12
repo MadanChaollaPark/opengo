@@ -1,8 +1,8 @@
 'use strict';
 
 const net = require('node:net');
-const { TelnetLines, playerName, coordinate, pair, samePlayer, gameListRow, playerListRow,
-  roomListRow, matchPreset, gameHeader, gameMove, matchOffer, gameEnding, pairTeams, nextPairPlayer } = require('./pandanet-protocol');
+const { TelnetLines, commandReply, playerName, coordinate, pair, samePlayer, gameListRow, playerListRow,
+  roomListRow, seekEntry, matchPreset, gameHeader, gameMove, matchOffer, gameEnding, pairTeams, nextPairPlayer } = require('./pandanet-protocol');
 const { startReview, applyReviewLine, reviewSnapshot } = require('./pandanet-review');
 
 const endpoint = { host: 'igs.joyjoy.net', port: 7777 };
@@ -43,6 +43,7 @@ class PandanetSession {
     this.rooms = [];
     this.room = null;
     this.matchPresets = [];
+    this.queueCounts = null;
     this.search = null;
     this.messages = [];
     this.messageId = 0;
@@ -60,7 +61,7 @@ class PandanetSession {
       game: this.game ? { ...this.game, pairTurn: nextPairPlayer(this.game) } : null,
       finished: this.finished, stored: this.stored, available: this.available, looking: this.looking,
       rooms: this.rooms, room: this.room, outgoing: this.outgoing, message: this.message,
-      busy: this.busy ?? '', matchPresets: this.matchPresets, search: this.search,
+      busy: this.busy ?? '', matchPresets: this.matchPresets, search: this.search, queueCounts: this.queueCounts,
       messages: this.messages, friends: [...this.friends], ignored: [...this.ignored], contactsLoaded: this.contactsLoaded,
       profile: this.profile, review: reviewSnapshot(this.review, this.name) };
   }
@@ -89,6 +90,7 @@ class PandanetSession {
     this.rooms = [];
     this.room = null;
     this.matchPresets = [];
+    this.queueCounts = null;
     this.search = null;
     this.available = undefined;
     this.looking = false;
@@ -253,6 +255,44 @@ class PandanetSession {
   async refreshOpponentMove() {
     const { game } = this;
     if (this.pending || this.queue.length || this.busy || this.recovering) return;
+    const search = this.search;
+    if (search?.phase === 'searching' && search.mode !== 'pair' &&
+        Date.now() - (search.checkedAt ?? search.verifiedAt ?? search.startedAt) >= 30000) {
+      // Check the server roster, not just the last local action. IGS can
+      // silently remove an entry or start a game without a creation notice.
+      try {
+        const listed = await this.refreshSeekList();
+        if (this.search !== search) return;
+        if (!listed) {
+          await this.listGames();
+          if (this.search === search && !this.ownId) {
+            this.search = null;
+            this.message = 'Pandanet no longer lists this search. Start a new search to try again.';
+          }
+        } else {
+          delete search.checkedAt;
+          search.verifiedAt = Date.now();
+          this.message = 'Pandanet confirmed the search. Waiting for an opponent…';
+        }
+      } catch (error) {
+        if (this.search === search) {
+          search.checkedAt = Date.now();
+          this.message = 'Could not refresh the Pandanet queue. ' + error.message;
+        }
+      }
+      return;
+    }
+    if (this.search?.phase === 'found' && !this.ownId) {
+      // A seek notification can precede (or replace) the match notice.
+      try {
+        await this.listGames();
+        if (!this.ownId && this.search?.phase === 'found' && Date.now() - this.search.foundAt > 15000) {
+          this.search = null;
+          this.message = 'Pandanet did not open a game. Try searching again.';
+        }
+      } catch (error) { if (this.status === 'online') this.message = error.message; }
+      return;
+    }
     if (!game?.ownColor || game.ownColor === 'both' || game.phase !== 'playing' || !game.completeHistory) {
       if (Date.now() - this.lastCommandAt >= 240000) {
         try { await this.listGames(); }
@@ -291,6 +331,12 @@ class PandanetSession {
     if (/^1\s+\d+/.test(line)) {
       if (!this.pending) return;
       const entry = this.pending;
+      if (!commandReply(entry.text, entry.lines)) {
+        // The events have already been applied below. Do not let a prior
+        // notification hide a subsequent empty reply (e.g. already canceled).
+        if (entry.lines.every(({ code }) => [21, 24, 27, 39].includes(code))) entry.lines = [];
+        return;
+      }
       this.pending = null;
       clearTimeout(entry.timer);
       entry.resolve(entry.lines);
@@ -325,11 +371,15 @@ class PandanetSession {
     if (code === 15) return this.onMoveLine(content);
     if (code === 49) return this.onDeadStones(content);
     if ([11, 19, 24, 51].includes(code)) this.onChat(code, content);
-    if (code === 63 && this.search) {
-      if (/^OPPONENT_FOUND\b/.test(content)) {
-        this.search = { ...this.search, phase: 'found' };
+    if (code === 63 && this.search && this.search.mode !== 'pair') {
+      if (/^ENTRY\b/.test(content) && this.search.phase === 'starting') {
+        this.search = { ...this.search, phase: 'searching', startedAt: Date.now() };
+        this.message = 'Pandanet confirmed the search. Waiting for an opponent…';
+      } else if (/^OPPONENT_FOUND\b/.test(content)) {
+        this.search = { ...this.search, phase: 'found', foundAt: Date.now() };
         this.message = 'Opponent found. Opening the game…';
-      } else if (/^(?:ENTRY_CANCEL|ERROR)\b/.test(content)) {
+      } else if (this.search.phase !== 'found' && (/^ENTRY_CANCEL\b/.test(content) ||
+          (/^ERROR\b/.test(content) && this.search.phase === 'starting'))) {
         this.search = null;
         this.message = content.startsWith('ERROR') ? content.replace(/^ERROR\s*/, '') : 'Opponent search ended.';
       }
@@ -533,9 +583,15 @@ class PandanetSession {
     this.ownId = id;
     this.offers.clear();
     this.outgoing = null;
-    this.search = null;
-    this.loadGame(id, true).catch(error => {
-      if (this.status !== 'online') return;
+    const socket = this.socket;
+    if (this.search) {
+      this.search = { ...this.search, phase: 'found', foundAt: this.search.foundAt ?? Date.now() };
+      this.message = 'Opponent found. Opening the game…';
+    }
+    this.loadGame(id, true).then(() => {
+      if (this.socket === socket && this.ownId === id) this.search = null;
+    }).catch(error => {
+      if (this.status !== 'online' || this.socket !== socket) return;
       if (this.ownId === id) this.ownId = null;
       this.message = error.message;
     });
@@ -612,11 +668,42 @@ class PandanetSession {
     this.rooms = lines.filter(line => line.code === 9).map(line => roomListRow(line.content)).filter(Boolean);
   }
 
+  async refreshSeekList() {
+    const entries = this.check(await this.command('seek entry_list'));
+    if (!entries.some(({ code, content }) => code === 63 && /^ENTRY_LIST_END\b/.test(content))) {
+      throw new PandanetError('Pandanet returned an incomplete entry list.');
+    }
+    let listed = false;
+    const counts = {};
+    for (const line of entries) {
+      if (line.code !== 63 || !line.content.startsWith('ENTRY_LIST ')) continue;
+      if (samePlayer(line.content.split(/\s+/)[1], this.name)) {
+        listed = true;
+        continue;
+      }
+      const entry = seekEntry(line.content);
+      if (!entry) continue;
+      const preset = this.matchPresets.find(item => item.main === entry.main &&
+        item.overtime === entry.overtime && item.stones === entry.stones);
+      if (!preset) continue;
+      const bySize = counts[entry.size] ??= {};
+      bySize[preset.id] = (bySize[preset.id] ?? 0) + 1;
+    }
+    this.queueCounts = counts;
+    return listed;
+  }
+
   async listMatchPresets() {
     this.check(await this.command('toggle seek on'));
     const lines = this.check(await this.command('seek config_list'));
     this.matchPresets = lines.filter(line => line.code === 63).map(line => matchPreset(line.content)).filter(Boolean);
     if (!this.matchPresets.length) throw new PandanetError('Pandanet did not return any matchmaking time controls.');
+    this.queueCounts = null;
+    try { await this.refreshSeekList(); }
+    catch (error) {
+      // A server that rejects the optional roster can still accept a seek.
+      if (this.status !== 'online') throw error;
+    }
   }
 
   async listStored() {
@@ -725,14 +812,29 @@ class PandanetSession {
     if (action === 'login') return this.signIn(body);
     if (action === 'logout') return this.disconnect();
     if (this.status !== 'online') throw new PandanetError('Sign in to Pandanet first.');
+    if (action === 'cancelAutomatch' && this.busy === 'automatch') {
+      // A tab can close while the seek acknowledgement is still in flight.
+      const request = this.search;
+      await this.startingSearch;
+      if (this.search?.phase === 'found' || this.ownId) return;
+      if (!this.search || this.search.requestId !== request?.requestId) return;
+    }
     if (this.busy) throw new PandanetError('Waiting for the current Pandanet command.');
     if (this.guest && !['games', 'players', 'observe', 'sync'].includes(action)) {
       throw new PandanetError('Sign in with an account to play.');
     }
     const socket = this.socket;
     this.busy = action;
-    try { await this.perform(action, body); }
-    finally { if (this.socket === socket) this.busy = ''; }
+    try {
+      const operation = this.perform(action, body);
+      if (action === 'automatch') this.startingSearch = operation;
+      await operation;
+    } finally {
+      if (this.socket === socket) {
+        this.startingSearch = null;
+        this.busy = '';
+      }
+    }
   }
 
   async perform(action, body) {
@@ -890,24 +992,40 @@ class PandanetSession {
           throw new PandanetError('Choose a Pandanet time control.', 400);
         }
         const roomSize = this.rooms.find(room => room.id === this.room)?.size;
-        const size = [9, 13, 19].includes(roomSize) ? roomSize : 19;
+        const size = body.size ?? roomSize ?? 19;
+        if (![9, 13, 19].includes(size) || (roomSize && size !== roomSize)) {
+          throw new PandanetError('Choose a board size allowed in this room.', 400);
+        }
         const weaker = requiredInteger(body.weaker, 0, 9, 'Max weaker');
         const stronger = requiredInteger(body.stronger, 0, 9, 'Max stronger');
-        this.search = { preset: body.preset, weaker, stronger, rated: body.rated, phase: 'searching' };
-        this.message = 'Searching for an opponent…';
+        const request = { preset: body.preset, size, weaker, stronger, rated: body.rated, phase: 'starting' };
+        if (typeof body.requestId === 'string' && body.requestId.length <= 64) request.requestId = body.requestId;
+        this.search = request;
+        this.message = 'Waiting for Pandanet to confirm the search…';
         try {
           this.check(await this.command(`seek entry ${body.preset} ${size} ${weaker} ${stronger} ${Number(body.rated)}`));
         } catch (error) {
-          this.search = null;
+          if (this.search === request) {
+            this.search = null;
+            this.message = error.message;
+          }
           throw error;
         }
         return;
       }
       case 'cancelAutomatch': {
         if (!this.search || this.search.phase !== 'searching') throw new PandanetError('There is no pending opponent search.');
+        if (body.requestId && this.search.requestId !== body.requestId) throw new PandanetError('This is a different search.');
         const command = this.search.mode === 'pair' ? 'pairseek entry_cancel' : 'seek entry_cancel';
+        const request = this.search;
         this.check(await this.command(command));
-        if (this.search?.phase === 'searching') this.search = null;
+        if (this.search === request && request.mode !== 'pair') {
+          // An empty prompt is not proof that the server removed the entry.
+          if (await this.refreshSeekList() && this.search === request) {
+            throw new PandanetError('Pandanet still lists your search. Try canceling again.');
+          }
+        }
+        if (this.search === request) this.search = null;
         if (!this.search && !this.ownId) this.message = 'Opponent search canceled.';
         return;
       }

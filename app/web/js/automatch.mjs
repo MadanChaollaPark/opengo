@@ -19,7 +19,7 @@ function pause(ms, signal) {
 }
 
 export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, call = api,
-  interval = 300, timeout = 180000, settleDelay = 1200 }) {
+  pandanetOnly = false, pandanetOptions, interval = 300, timeout = 180000, settleDelay = 1200 }) {
   const stop = new AbortController();
   const search = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(timeout)]);
   const notes = new Map();
@@ -65,11 +65,11 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     if (result.status !== 'fulfilled') continue;
     const provider = servers[index];
     const state = result.value;
-    if (provider === 'playok' && (state.status === 'connecting' || (state.status === 'online' && state.busy && state.target != null))) {
+    if (!pandanetOnly && provider === 'playok' && (state.status === 'connecting' || (state.status === 'online' && state.busy && state.target != null))) {
       onStatus('Wait for PlayOK to finish its current action.');
       return;
     }
-    if (provider === 'playok' && state.status === 'disconnected') continue;
+    if (!pandanetOnly && provider === 'playok' && state.status === 'disconnected') continue;
     if (activeGame(state) || (provider === 'pandanet' && state.search?.phase === 'found')) {
       onStatus('A game is already in progress on ' + serverNames[provider] + '.');
       return;
@@ -83,7 +83,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
   const playokIndex = servers.indexOf('playok');
   const playokResult = states[playokIndex];
   let recoveredPlayok = false;
-  if (playokResult.status === 'fulfilled' && playokResult.value.status === 'disconnected') {
+  if (!pandanetOnly && playokResult.status === 'fulfilled' && playokResult.value.status === 'disconnected') {
     status('playok', 'reconnecting');
     try {
       const state = await send('playok', 'reconnect');
@@ -95,6 +95,10 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       }
     } catch {
       status('playok', 'reconnect on the PlayOK tab');
+    }
+    if (!recoveredPlayok && activeGame(playokResult.value)) {
+      onStatus('Your PlayOK game may still be active. Reconnect or sign out on the PlayOK tab before searching.');
+      return;
     }
     if (search.aborted) {
       onStatus(signal.aborted ? 'Automatch canceled.' : 'No game found before the search timed out.');
@@ -108,7 +112,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     for (let attempt = 0; attempt < 3; attempt++) {
       if (state && matched(state)) return found(provider);
       if (state?.status === 'online' && ['searching', 'canceling'].includes(state.search?.phase)) {
-        state = await send(provider, 'cancelAutomatch').catch(() => null);
+        state = await send(provider, 'cancelAutomatch', pending.get(provider)?.[1]).catch(() => null);
         if (state && matched(state)) return found(provider);
       }
       await pause(Math.max(interval, settleDelay));
@@ -129,9 +133,10 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       return;
     }
     const isPandanet = provider === 'pandanet';
-    const existingGameId = isPandanet ? initial.game?.id : initial.target;
+    const existingGameId = initial.target;
+    const cancelOptions = isPandanet ? { requestId: crypto.randomUUID() } : undefined;
     const matched = state => isPandanet
-      ? state.search?.phase === 'found' || (state.game?.id !== existingGameId && activeGame(state))
+      ? state.search?.phase === 'found' || activeGame(state)
       : state.target !== existingGameId && (activeGame(state) || (provider === 'ogs' && state.message === 'OGS found an opponent.'));
     let attempted = false;
     let state;
@@ -139,10 +144,11 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       let options = { size: 19, speed: 'live', rankDiff: 4 };
       if (isPandanet) {
         const state = initial.matchPresets.length ? initial : await send(provider, 'matchPresets');
-        options = { preset: state.matchPresets[0].id, weaker: 4, stronger: 4, rated: false };
+        options = { ...(pandanetOptions ?? { preset: state.matchPresets[0].id, weaker: 4, stronger: 4, rated: false }),
+          ...cancelOptions };
       }
       if (search.aborted) return;
-      pending.set(provider, ['cancelAutomatch']);
+      pending.set(provider, ['cancelAutomatch', cancelOptions]);
       attempted = true;
       try { state = await send(provider, 'automatch', provider === 'kgs' ? {} : options); }
       catch (error) {
@@ -150,7 +156,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
         if (error.status >= 400 && error.status < 500) attempted = false;
         throw error;
       }
-      status(provider, 'searching');
+      status(provider, isPandanet && state.search?.phase === 'searching' ? 'search confirmed' : 'searching');
       do {
         if (matched(state)) {
           found(provider);
@@ -158,7 +164,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
         }
         if (search.aborted) break;
         if (state.status !== 'online' || !state.search) {
-          status(provider, state.status === 'online' ? 'search ended' : 'disconnected');
+          status(provider, (isPandanet && state.message) || (state.status === 'online' ? 'search ended' : 'disconnected'));
           break;
         }
         await pause(interval, search);
@@ -273,6 +279,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
   try {
     await Promise.all(states.map(async (result, index) => {
       const provider = servers[index];
+      if (pandanetOnly && provider !== 'pandanet') return;
       if (result.status !== 'fulfilled') return status(provider, 'unavailable');
       try {
         if (provider === 'playok') await playok(result.value);
@@ -288,6 +295,8 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
   if (unconfirmed.size) {
     const names = servers.filter(provider => unconfirmed.has(provider)).map(provider => serverNames[provider]);
     onStatus((winner ? serverNames[winner] + ' found a game. ' : '') + 'Could not confirm cancellation on ' + names.join(', ') + '.');
+  } else if (winner && pandanetOnly) {
+    onStatus('Pandanet found an opponent.');
   } else if (winner) {
     onStatus(serverNames[winner] + ' found a game. Other searches closed.' +
       (matches.size > 1 ? ' A game also started during cancellation.' : ''));

@@ -116,6 +116,15 @@ export class PandanetView {
     return { friends: this.state.friends ?? [], ignored: this.state.ignored ?? [] };
   }
 
+  matchOptions() {
+    const form = ui('automatch');
+    if (form.hidden || this.state.search || !this.state.matchPresets?.length) return undefined;
+    if (!form.reportValidity()) return null;
+    const fields = form.elements;
+    return { size: Number(fields.size.value), preset: Number(fields.preset.value), weaker: Number(fields.weaker.value),
+      stronger: Number(fields.stronger.value), rated: fields.rated.checked };
+  }
+
   async toggleContact(group) {
     const name = this.contact?.name;
     if (!name || !this.contactsAccount) return;
@@ -149,16 +158,16 @@ export class PandanetView {
       if (this.state.search) return;
       this.showMatch = !this.showMatch;
       this.renderLobby();
-      if (this.showMatch && !this.state.matchPresets?.length && !await this.send('matchPresets')) {
+      if (this.showMatch && !await this.send('matchPresets')) {
         this.showMatch = false;
         this.renderLobby();
       }
     });
+    ui('automatch').addEventListener('change', () => this.renderLobby());
     ui('automatch').addEventListener('submit', event => {
       event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      this.send('automatch', { preset: Number(form.get('preset')), weaker: Number(form.get('weaker')),
-        stronger: Number(form.get('stronger')), rated: form.has('rated') });
+      const options = this.matchOptions();
+      if (options) this.send('automatch', options);
     });
     ui('stop-search').addEventListener('click', () => this.send('cancelAutomatch'));
     ui('pair-automatch').addEventListener('submit', event => {
@@ -563,10 +572,43 @@ export class PandanetView {
     const signature = JSON.stringify(presets);
     if (this.presetSignature !== signature) {
       this.presetSignature = signature;
+      const previous = select.value;
       select.replaceChildren(...presets.map(preset => element('option', { value: preset.id },
         `${preset.main / 60} min + ${preset.overtime / 60} min / ${preset.stones} stones`)));
+      if (presets.some(item => String(item.id) === previous)) select.value = previous;
+    }
+    const size = ui('search-size');
+    const roomSize = this.state.rooms.find(item => item.id === this.state.room)?.size;
+    if (this.searchRoom !== this.state.room) {
+      this.searchRoom = this.state.room;
+      size.value = String(roomSize || 19);
+    }
+    const detail = ui('search-detail');
+    detail.hidden = !search || pairSearch;
+    if (search && !pairSearch) {
+      if (search.preset != null) {
+        select.value = String(search.preset);
+        size.value = String(search.size);
+        const fields = ui('automatch').elements;
+        fields.weaker.value = search.weaker;
+        fields.stronger.value = search.stronger;
+        fields.rated.checked = search.rated;
+      }
+      const elapsed = Math.max(0, Math.floor((Date.now() - search.startedAt) / 1000));
+      detail.textContent = search.phase === 'found' ? 'Opponent found · Opening board…' :
+        search.phase === 'starting' ? 'Waiting for confirmation…' :
+        (search.checkedAt ? 'Queue status unknown' : search.verifiedAt ? 'Listed on Pandanet' : 'Search confirmed') +
+          ' · ' + search.size + '×' + search.size + ' · ' + secondsText(elapsed);
     }
     for (const field of ui('automatch').querySelectorAll('input, select')) field.disabled = disabled || Boolean(search);
+    size.disabled ||= Boolean(roomSize);
+    const count = ui('queue-count');
+    count.hidden = !this.state.queueCounts || !presets.length;
+    if (!count.hidden) {
+      const n = this.state.queueCounts[size.value]?.[select.value] ?? 0;
+      count.textContent = n + ' other ' + (n === 1 ? 'entry' : 'entries') +
+        ' for this board and time across all ranks and rooms.';
+    }
     ui('start-search').hidden = Boolean(search);
     ui('start-search').disabled = disabled || !presets.length;
     ui('stop-search').hidden = !search;

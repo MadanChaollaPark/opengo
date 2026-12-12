@@ -7,7 +7,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { test } = require('node:test');
 const { createServer } = require('../server/server');
 const { PandanetSession } = require('../server/pandanet');
-const { TelnetLines, gameEnding, matchOffer, matchPreset, playerListRow, roomListRow,
+const { TelnetLines, commandReply, gameEnding, matchOffer, matchPreset, playerListRow, roomListRow,
   pairTeams, nextPairPlayer } = require('../server/pandanet-protocol');
 
 const reply = (...lines) => lines.concat('1 5', '').join('\r\n');
@@ -165,8 +165,16 @@ test('signed-in challenge, acknowledged moves, scoring and Studio handoff over H
         else if (command === 'toggle client on') socket.write(reply('9 Set client to be True.'));
         else if (command === 'games') socket.write(playing ? reply(listing.replace('%s', history.length)) : reply());
         else if (command === 'user') socket.write(reply('42 PlayerGo <None> South Korea 3k* 36/ 14 - - 1s -! default'));
-        else if (command === 'seek config_list') socket.write(reply('63 CONFIG_LIST 2 60 300 25 0 0', '63 CONFIG_LIST_END'));
-        else if (command === 'seek entry_cancel') socket.write(reply('63 ENTRY_CANCEL'));
+        else if (command === 'seek config_list' || command === 'seek entry 2 19 3 4 1' || command === 'seek entry_cancel') {
+          // Each unrelated game result also gets a prompt on a busy IGS connection.
+          socket.write(reply('21 {Game 57: Other vs Someone: Black resigns.}'));
+          const response = command === 'seek config_list' ? reply('63 CONFIG_LIST_START 1',
+            '63 CONFIG_LIST 2 60 300 25 0 0', '63 CONFIG_LIST_END') :
+            command === 'seek entry_cancel' ? reply('63 ENTRY_CANCEL') : reply('63 ENTRY 60 300 25 0 0 19 3 4 1');
+          setTimeout(() => socket.write(response), 40);
+        }
+        else if (command === 'seek entry_list') socket.write(reply('63 ENTRY_LIST_START 1',
+          '63 ENTRY_LIST OtherGo 60 300 25 0 0 19 4 4 0', '63 ENTRY_LIST_END'));
         else if (command === 'stored PlayerGo') socket.write(reply('23 OtherGo-PlayerGo'));
         else if (command === 'match OtherGo B 9 10 5') {
           playing = true;
@@ -221,9 +229,13 @@ test('signed-in challenge, acknowledged moves, scoring and Studio handoff over H
   await send('login', credentials);
   assert.equal((await until(read, state => state.players.length)).name, 'PlayerGo');
   assert(!JSON.stringify(await read()).includes(credentials.password));
-  assert.equal((await send('matchPresets')).matchPresets[0].id, 2);
+  const presets = await send('matchPresets');
+  assert.equal(presets.matchPresets[0].id, 2);
+  assert.equal(presets.queueCounts[19][2], 1);
   const entry = await send('automatch', { preset: 2, weaker: 3, stronger: 4, rated: true });
   assert.equal(entry.search.phase, 'searching');
+  assert.equal(entry.search.size, 19);
+  assert.match(entry.message, /confirmed/);
   assert(commands.includes('seek entry 2 19 3 4 1'));
   assert.equal((await send('cancelAutomatch')).search, null);
   assert.deepEqual((await send('stored')).stored, ['OtherGo-PlayerGo']);
@@ -274,4 +286,126 @@ test('handicap setup, passes and turn color use the existing Go engine', async (
   assert.equal(position.next, 2);
   assert.equal(completedPandanetSgf(game), null);
   assert.equal(resultsPercent({ wins: 0, losses: 0 }), '—');
+});
+
+test('unsolicited prompts cannot finish lobby, board or matchmaking commands', () => {
+  const event = { code: 21, content: '{Game 30: Alpha vs Beta: White resigns.}' };
+  for (const cmd of ['toggle seek on', 'games', 'userlist', 'user', 'room', 'games 61', 'moves 61',
+    'seek config_list', 'seek entry_list', 'seek entry 2 19 4 4 0', 'seek entry_cancel']) {
+    assert.equal(commandReply(cmd, [event]), false, cmd);
+    assert.equal(commandReply(cmd, [event, { code: 5, content: 'No such game' }]), true, cmd);
+  }
+  assert.equal(commandReply('seek config_list', [{ code: 63, content: 'CONFIG_LIST_START 4' }]), false);
+  assert.equal(commandReply('moves 61', [{ code: 15, content: boardHeader.slice(3).replace('61', '62') }]), false);
+  assert.equal(commandReply('seek entry 0 19 4 4 0', [{ code: 63, content: 'ERROR Closed' }]), true);
+});
+
+test('an empty cancel response requires a check against the actual entry list', async () => {
+  const session = new PandanetSession();
+  session.status = 'online';
+  session.name = 'PlayerGo';
+  session.search = { phase: 'searching' };
+  let listed = true;
+  session.command = async command => {
+    if (command === 'seek entry_cancel') return [];
+    assert.equal(command, 'seek entry_list');
+    return [{ code: 63, content: 'ENTRY_LIST ' + (listed ? 'playergo' : 'Other') + ' 60 600 25 0 0 19 4 4 0' },
+      { code: 63, content: 'ENTRY_LIST_END' }];
+  };
+  await assert.rejects(session.action({ action: 'cancelAutomatch' }), /still lists/);
+  assert.equal(session.search.phase, 'searching');
+  listed = false;
+  await session.action({ action: 'cancelAutomatch' });
+  assert.equal(session.search, null);
+});
+
+test('an opponent found during cancellation stays visible until the board opens, even without a creation notice', async () => {
+  const session = new PandanetSession();
+  session.status = 'online';
+  session.name = 'PlayerGo';
+  session.search = { phase: 'searching' };
+  session.command = async text => {
+    if (text === 'seek entry_cancel') {
+      session.onLine('63 OPPONENT_FOUND OtherGo');
+      session.onLine('63 ENTRY_CANCEL');
+      return [];
+    }
+    if (text === 'games' || text === 'games 61') return [{ code: 7, content: listing.slice(2).replace('%s', '0') }];
+    assert.equal(text, 'moves 61');
+    return [{ code: 15, content: boardHeader.slice(3) }];
+  };
+  await session.action({ action: 'cancelAutomatch' });
+  assert.equal(session.search.phase, 'found');
+  await session.refreshOpponentMove();
+  await until(() => session.snapshot(), current => current.game?.completeHistory && !current.search);
+  assert.equal(session.game.ownColor, 'B');
+  assert.equal(session.game.phase, 'playing');
+});
+
+test('a confirmed search is rechecked against the server and a stale entry is released', async () => {
+  const session = new PandanetSession();
+  session.status = 'online';
+  session.name = 'PlayerGo';
+  session.search = { phase: 'searching', startedAt: Date.now() - 31000 };
+  let listed = true;
+  session.command = async command => {
+    if (command === 'games') return [];
+    assert.equal(command, 'seek entry_list');
+    return [{ code: 63, content: 'ENTRY_LIST ' + (listed ? 'PlayerGo' : 'Other') + ' 60 300 25 0 0 19 2 2 0' },
+      { code: 63, content: 'ENTRY_LIST_END' }];
+  };
+  await session.refreshOpponentMove();
+  assert.ok(session.search.verifiedAt);
+  session.search.verifiedAt -= 31000;
+  listed = false;
+  await session.refreshOpponentMove();
+  assert.equal(session.search, null);
+  assert.match(session.message, /no longer lists/);
+});
+
+test('leaving during seek startup waits for ENTRY, then cancels only that request', async () => {
+  const session = new PandanetSession();
+  session.status = 'online';
+  session.matchPresets = [{ id: 0 }];
+  const issued = [];
+  let accept;
+  session.command = async command => {
+    issued.push(command);
+    if (command === 'seek entry_cancel') {
+      session.onLine('63 ENTRY_CANCEL');
+      return [];
+    }
+    await new Promise(resolve => { accept = resolve; });
+    session.onLine('63 ENTRY 60 600 25 0 0 9 2 2 0');
+    return [];
+  };
+  const pending = session.action({ action: 'automatch', preset: 0, size: 9, weaker: 2, stronger: 2,
+    rated: false, requestId: 'first' });
+  assert.equal(session.search.phase, 'starting');
+  const cancel = session.action({ action: 'cancelAutomatch', requestId: 'first' });
+  accept();
+  await Promise.all([pending, cancel]);
+  assert.deepEqual(issued, ['seek entry 0 9 2 2 0', 'seek entry_cancel']);
+  assert.equal(session.search, null);
+  session.search = { phase: 'searching', requestId: 'second' };
+  await assert.rejects(session.action({ action: 'cancelAutomatch', requestId: 'first' }), /different search/);
+  assert.equal(session.search.requestId, 'second');
+});
+
+test('a room fixes board size and server rejection releases the pending search', async () => {
+  const session = new PandanetSession();
+  session.status = 'online';
+  session.matchPresets = [{ id: 2 }];
+  session.rooms = [{ id: 83, size: 9 }];
+  session.room = 83;
+  const action = { action: 'automatch', preset: 2, weaker: 2, stronger: 2, rated: false };
+  await assert.rejects(session.action({ ...action, size: 19 }), /board size/);
+  session.command = async command => {
+    assert.equal(command, 'seek entry 2 9 2 2 0');
+    session.onLine('63 ERROR This room is closed.');
+    return [{ code: 63, content: 'ERROR This room is closed.' }];
+  };
+  await assert.rejects(session.action(action), /room is closed/);
+  assert.equal(session.search, null);
+  assert.equal(session.busy, '');
 });

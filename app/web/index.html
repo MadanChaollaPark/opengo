@@ -101,6 +101,9 @@
           </div>
           <form id="pandanet-automatch" hidden>
             <h3>Automatch</h3>
+            <p id="pandanet-search-detail" hidden></p>
+            <small id="pandanet-queue-count" hidden></small>
+            <label>Board size<select id="pandanet-search-size" name="size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select></label>
             <label>Time limit<select id="pandanet-presets" name="preset" aria-label="Automatch time limit" required></select></label>
             <div class="pandanet-fields">
               <label>Max weaker (stones)<input name="weaker" type="number" value="4" min="0" max="9" required></label>

@@ -1093,6 +1093,7 @@ const kgs = new KgsView($('kgs'), openOnlineReview);
 function showOnline(provider) {
   if (provider === onlineProvider) return;
   onlineProvider = provider;
+  if (!automatch) updateAutomatchButton();
   if (provider) lastProvider = provider;
   $('workspace').hidden = Boolean(provider);
   $('online-servers').hidden = !provider;
@@ -1110,8 +1111,16 @@ function showOnline(provider) {
   if (!provider) repaint();
 }
 
-let automatch;
+let automatch, clearAutomatchStatus;
+function updateAutomatchButton() {
+  const button = $('automatch-toggle');
+  const local = onlineProvider === 'pandanet';
+  button.textContent = local ? 'Pandanet Automatch' : 'Automatch';
+  button.title = local ? 'Search only Pandanet with your selected settings' : 'Search across servers';
+}
+
 function automatchStatus(text) {
+  clearTimeout(clearAutomatchStatus);
   const label = $('automatch-status');
   if (label.textContent !== text) label.textContent = text;
   $('automatch-panel').hidden = false;
@@ -1126,17 +1135,21 @@ async function toggleAutomatch() {
     return;
   }
 
+  const pandanetOnly = onlineProvider === 'pandanet';
+  const pandanetOptions = pandanetOnly ? pandanet.matchOptions() : undefined;
+  if (pandanetOptions === null) return;
   automatch = new AbortController();
   button.textContent = 'Cancel Automatch';
   $('automatch-games').replaceChildren();
   automatchStatus('Checking servers…');
   const lateMatches = new Set();
   const run = () => runAutomatch({
-    signal: automatch.signal,
+    signal: automatch.signal, pandanetOnly, pandanetOptions,
     onStatus: automatchStatus,
     onMatch(provider) {
       button.disabled = true;
-      automatchStatus(serverNames[provider] + ' found a game. Closing other searches…');
+      automatchStatus(pandanetOnly ? 'Opening your Pandanet game…' :
+        serverNames[provider] + ' found a game. Closing other searches…');
       showOnline(provider);
     },
     onLateMatch(provider) {
@@ -1160,8 +1173,12 @@ async function toggleAutomatch() {
     automatchStatus(error.message);
   } finally {
     automatch = null;
-    button.textContent = 'Automatch';
+    updateAutomatchButton();
     button.disabled = false;
+    // Late games and uncertain cancellations must stay actionable.
+    if (!lateMatches.size && !$('automatch-status').textContent.includes('Could not confirm')) {
+      clearAutomatchStatus = setTimeout(() => { $('automatch-panel').hidden = true; }, 8000);
+    }
   }
 }
 

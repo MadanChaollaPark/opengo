@@ -78,6 +78,45 @@ function roomListRow(text) {
   return { id: +match[1], name: match[2].trim(), size: +match[4] };
 }
 
+// IGS sends a numbered prompt after unsolicited events too. Match the
+// response to the command before taking a prompt as its terminator.
+function commandReply(command, lines) {
+  const has = (code, pattern) => lines.some(line => line.code === code && pattern.test(line.content));
+  if (has(5, /./)) return true;
+  if (command.startsWith('seek ')) {
+    if (has(63, /^ERROR\b/)) return true;
+    if (command === 'seek config_list') return has(63, /^CONFIG_LIST_END\b/);
+    if (command === 'seek entry_list') return has(63, /^ENTRY_LIST_END\b/);
+    if (command === 'seek entry_cancel' && !lines.length) return true; // already gone, verify via entry_list
+    return has(63, command === 'seek entry_cancel' ? /^(?:ENTRY_CANCEL|OPPONENT_FOUND)\b/
+      : /^(?:ENTRY|ENTRY_CANCEL|OPPONENT_FOUND)\b/);
+  }
+  if (!lines.length) return true;
+  if (/^(?:join |stats )/.test(command)) return has(9, /./);
+  if (/^(?:n?match |decline )/.test(command)) return has(9, /./) || has(36, /./) || has(24, /SYSTEM/i);
+  if (command.startsWith('toggle ')) {
+    const flag = command.split(' ')[1];
+    return lines.some(({ code, content }) => code === 9 &&
+      (content.toLowerCase().startsWith('set ' + flag + ' ') || /^Setting you /i.test(content)));
+  }
+  if (command === 'games' || command.startsWith('games ')) return has(7, /./) || has(9, /game/i);
+  if (command === 'user' || command === 'userlist') return has(42, /./) || has(9, /user/i);
+  if (command === 'room') return has(9, /^ROOM/);
+  if (command.startsWith('moves ')) {
+    const id = Number(command.slice(6));
+    return lines.some(line => line.code === 15 && gameHeader(line.content)?.id === id);
+  }
+  return true;
+}
+
+function seekEntry(text) {
+  const match = /^ENTRY_LIST\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+\d+\s+(9|13|19)\s+(\d+)\s+(\d+)\s+([01])\b/.exec(text);
+  if (!match || !playerName.test(match[1])) return null;
+  const [, name, main, overtime, stones, size, weaker, stronger, rated] = match;
+  return { name, main: +main, overtime: +overtime, stones: +stones, size: +size,
+    weaker: +weaker, stronger: +stronger, rated: rated === '1' };
+}
+
 function matchPreset(text) {
   const match = /^CONFIG_LIST\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\b/.exec(text);
   if (!match) return null;
@@ -159,5 +198,5 @@ function gameEnding(text) {
   return result ? { id: +id, white, black, result } : null;
 }
 
-module.exports = { TelnetLines, playerName, coordinate, pair, samePlayer, gameListRow,
-  playerListRow, roomListRow, matchPreset, gameHeader, gameMove, matchOffer, gameEnding, pairTeams, nextPairPlayer };
+module.exports = { TelnetLines, commandReply, playerName, coordinate, pair, samePlayer, gameListRow,
+  playerListRow, roomListRow, seekEntry, matchPreset, gameHeader, gameMove, matchOffer, gameEnding, pairTeams, nextPairPlayer };
