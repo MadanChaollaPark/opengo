@@ -9,7 +9,7 @@ const { promisify } = require('node:util');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const readline = require('node:readline');
-const { ENGINE_DIR, INSTALL_FILE, MANAGED_EXECUTABLE, DEFAULTS, atomicWrite, installedEngine } = require('./config');
+const { ENGINE_DIR, INSTALL_FILE, MANAGED_EXECUTABLE, FALLBACK_EXECUTABLE, MANAGED_MODEL, DEFAULTS, atomicWrite, installedEngine } = require('./config');
 
 const run = promisify(childProcess.execFile);
 const VERSION_TIMEOUT = process.platform === 'darwin' ? 60000 : 15000;
@@ -63,10 +63,13 @@ async function usableModel(file, signal) {
 }
 
 function analysisConfig(backend, largeBoards) {
+  // Independent positions fill the accelerator's batch even in short searches.
+  // Keep the CPU budget unchanged on machines without GPU support.
+  const accelerated = backend === 'metal' || backend === 'opencl';
   return [
     'reportAnalysisWinratesAs = BLACK',
     'logToStderr = true',
-    'numAnalysisThreads = 1',
+    `numAnalysisThreads = ${accelerated ? 4 : 1}`,
     `maxBoardSizeForNNBuffer = ${largeBoards ? 25 : 19}`,
     ...(backend === 'opencl' ? [
       'openclReTunePerBoardSize = true',
@@ -212,19 +215,21 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
         throw new Error(`No bundled KataGo for ${process.platform}/${process.arch}. Set the executable, model, and config paths in Settings.`);
       }
     }
-    const model = path.join(ENGINE_DIR, MODEL);
+    const model = MANAGED_MODEL ?? path.join(ENGINE_DIR, MODEL);
     if (!await usableModel(model, signal)) {
+      if (MANAGED_MODEL) throw new Error('The packaged KataGo model is missing or damaged. Extract or reinstall OpenGo again.');
       const tempModel = path.join(temporary, MODEL);
       await download(MODEL_URL, tempModel, MODEL_HASH, track('Downloading KataGo network', 0.05, 0.75), signal);
       await fsp.rename(tempModel, model);
     }
     const failures = [];
-    for (const candidate of bundled ? ['opencl', 'eigen'] : ['system']) {
+    const candidates = bundled ? ['opencl', 'eigen'] : FALLBACK_EXECUTABLE ? ['primary', 'fallback'] : ['system'];
+    for (const candidate of candidates) {
       signal?.throwIfAborted();
       const directory = path.join(ENGINE_DIR, `${candidate}-${path.basename(temporary)}`);
       let installed = false;
       try {
-        let executable = systemExecutable;
+        let executable = candidate === 'fallback' ? FALLBACK_EXECUTABLE : systemExecutable;
         await fsp.mkdir(directory);
         if (bundled) {
           const platform = process.platform === 'win32' ? 'windows' : 'linux';
@@ -253,6 +258,7 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
         }
         signal?.throwIfAborted();
         const result = { ...info, executable, model, config };
+        if (FALLBACK_EXECUTABLE) result.slot = candidate;
         await atomicWrite(INSTALL_FILE, JSON.stringify(result, null, 2) + '\n');
         installed = true;
         progress('Installed', 1);
@@ -262,8 +268,8 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
         failures.push(`${candidate}: ${error.message}`);
         await atomicWrite(path.join(ENGINE_DIR, 'setup-error.log'), failures.join('\n') + '\n')
           .catch(writeError => console.error(`Could not write setup diagnostics: ${writeError.message}`));
-        if (candidate === 'opencl') {
-          progress('OpenCL unavailable. Trying Eigen CPU backend', 0.76, { detail: error.message });
+        if (candidate === 'opencl' || candidate === 'primary') {
+          progress('GPU unavailable. Testing CPU fallback', 0.76, { detail: error.message });
         }
       } finally {
         if (!installed) {
@@ -295,4 +301,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { setup, identify };
+module.exports = { setup, identify, analysisConfig };

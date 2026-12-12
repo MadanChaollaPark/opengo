@@ -80,3 +80,18 @@ test('explicit repair stops a ready engine, runs setup once and restarts it', { 
   assert.equal(completed.backend, 'metal');
   assert.deepEqual(calls, ['start', 'stop', 'repair', 'start']);
 });
+
+test('managed analysis batches independent positions on the GPU and bounds CPU work', () => {
+  const { analysisConfig } = require('../server/setup');
+  for (const backend of ['metal', 'opencl', 'eigen']) {
+    const cfg = analysisConfig(backend, false);
+    assert.match(cfg, /maxBoardSizeForNNBuffer = 19/);
+    assert.match(cfg, /maxVisits = 125/);
+    assert.equal(cfg.includes('homeDataDir'), backend === 'opencl');
+    const value = key => Number(cfg.split('\n').find(row => row.startsWith(key + ' = ')).split(' = ')[1]);
+    const workers = value('numAnalysisThreads');
+    assert.equal(backend === 'eigen' ? workers === 1 : workers > 1, true);
+    assert.ok(workers * value('numSearchThreadsPerAnalysisThread') <= value('nnMaxBatchSize'));
+  }
+  assert.match(analysisConfig('opencl', true), /maxBoardSizeForNNBuffer = 25/);
+});

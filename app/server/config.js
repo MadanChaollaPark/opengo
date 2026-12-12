@@ -11,7 +11,13 @@ const ENGINE_DIR = path.join(STATE_DIR, 'engine');
 const SETTINGS_FILE = path.join(STATE_DIR, 'data', 'settings.json');
 const MANAGED_EXECUTABLE = process.env.OPENGO_KATAGO_EXECUTABLE
   ? path.resolve(process.env.OPENGO_KATAGO_EXECUTABLE) : null;
-const INSTALL_FILE = path.join(ENGINE_DIR, 'install.json');
+const FALLBACK_EXECUTABLE = MANAGED_EXECUTABLE && process.env.OPENGO_KATAGO_FALLBACK
+  ? path.resolve(process.env.OPENGO_KATAGO_FALLBACK) : null;
+const MANAGED_MODEL = MANAGED_EXECUTABLE && process.env.OPENGO_KATAGO_MODEL
+  ? path.resolve(process.env.OPENGO_KATAGO_MODEL) : null;
+// Keep legacy installations intact. The desktop profile records the tested
+// backend, but executable/model paths are resolved again after a move.
+const INSTALL_FILE = path.join(ENGINE_DIR, FALLBACK_EXECUTABLE ? 'desktop-v1.json' : 'install.json');
 const RULES = ['japanese', 'chinese', 'korean', 'aga', 'tromp-taylor', 'new-zealand'];
 const DEFAULTS = Object.freeze({
   maxVisits: 125,
@@ -88,7 +94,10 @@ function saveSettings(settings) {
 function installedEngine() {
   try {
     const install = JSON.parse(fs.readFileSync(INSTALL_FILE, 'utf8'));
-    if (MANAGED_EXECUTABLE) install.executable = MANAGED_EXECUTABLE;
+    if (FALLBACK_EXECUTABLE && !['primary', 'fallback'].includes(install.slot)) return null;
+    if (MANAGED_EXECUTABLE) install.executable = FALLBACK_EXECUTABLE && install.slot === 'fallback'
+      ? FALLBACK_EXECUTABLE : MANAGED_EXECUTABLE;
+    if (MANAGED_MODEL) install.model = MANAGED_MODEL;
     if ([install.executable, install.model, install.config].every(file => fs.statSync(file).isFile())) {
       return install;
     }
@@ -113,6 +122,6 @@ function engineSettings(settings) {
 }
 
 module.exports = {
-  APP_DIR, ENGINE_DIR, INSTALL_FILE, MANAGED_EXECUTABLE, RULES, DEFAULTS, InputError, numberField,
+  APP_DIR, ENGINE_DIR, INSTALL_FILE, MANAGED_EXECUTABLE, FALLBACK_EXECUTABLE, MANAGED_MODEL, RULES, DEFAULTS, InputError, numberField,
   loadSettings, validateSettings, saveSettings, atomicWrite, installedEngine, engineSettings,
 };
