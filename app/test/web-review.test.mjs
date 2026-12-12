@@ -630,3 +630,47 @@ test('a cancelled Quick review survives reopening, resumes missing turns and can
   next.stopReview('', reopened);
   assert.equal(next.snapshot(reopened, reopened.line()).complete, true);
 });
+
+test('reviews queued during startup preserve depth, send once, cancel locally and stop on setup errors', async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { getElementById: () => ({ addEventListener() {} }) };
+  let Analysis;
+  try { ({ Analysis } = await import('../web/js/analysis-ui.mjs')); }
+  finally { globalThis.document = previousDocument; }
+  const submissions = [], terminations = [];
+  const controller = Object.assign(Object.create(Analysis.prototype), {
+    defaults: {}, jobs: new Map(), liveResults: new WeakMap(), signatures: new WeakMap(),
+    reviews: new WeakMap(), activeReviews: new Map(), imported: new WeakMap(), savedReviews: new WeakMap(),
+    validated: new WeakMap(), reviewLines: new WeakMap(), online: true, status: { engine: 'starting' },
+    prefix: 'test', serial: 0, redraw() {}, options: () => ({ visits: 125 }),
+    submit(id, job) { job.retryAt = undefined; submissions.push(job.body); },
+    terminate(id) { terminations.push(id); },
+  });
+  const create = () => new Game(parseSgf('(;SZ[9];B[dd];W[gg])')[0]);
+  const game = create(), cancel = create();
+  controller.startReview(game, { speed: 'quick' });
+  controller.startReview(game);
+  controller.startReview(cancel);
+  assert.equal(controller.snapshot(game, game.line()).paused, true);
+  assert.equal(controller.jobs.size, 2);
+  controller.stopReview('', cancel);
+  controller.resumeReviews();
+  assert.equal(submissions.length, 0);
+  assert.equal(terminations.length, 0);
+  controller.status.engine = 'ready';
+  controller.resumeReviews();
+  controller.resumeReviews();
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].maxVisits, 24);
+  controller.stopReview('', game);
+  assert.equal(terminations.length, 1);
+  controller.status.engine = 'starting';
+  controller.startReview(cancel);
+  controller.status.engine = 'error';
+  controller.resumeReviews();
+  assert.equal(controller.activeReviews.size, 0);
+  assert.equal(controller.jobs.size, 0);
+  assert.match(controller.snapshot(cancel, cancel.line()).record.error, /could not start/);
+  assert.equal(terminations.length, 1);
+  assert.equal(controller.canReview, false);
+});

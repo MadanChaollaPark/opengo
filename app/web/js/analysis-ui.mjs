@@ -72,6 +72,7 @@ export class Analysis {
   }
 
   get ready() { return this.online && this.status?.engine === 'ready'; }
+  get canReview() { return this.ready || (this.online && this.status?.engine === 'starting'); }
 
   track(game) {
     if (this.imported.has(game)) return;
@@ -282,13 +283,27 @@ export class Analysis {
     } else if (!review) body.reportDuringSearchEvery = .3;
     const job = { game, targets, signatures, pending, review, config, segmentNumber, body, estimate };
     this.jobs.set(id, job);
-    this.submit(id, job);
+    if (review && !this.ready) {
+      // Keep the selected line and depth while the bundled engine tunes.
+      job.waitingForStartup = true;
+      job.retryAt = 0;
+    } else this.submit(id, job);
     return id;
   }
 
   resumeReviews() {
-    if (!this.ready) return;
-    for (const [id, job] of this.jobs) if (job.retryAt <= Date.now()) this.submit(id, job);
+    for (const [id, job] of this.jobs) {
+      if (job.waitingForStartup && ['error', 'missing'].includes(this.status?.engine)) {
+        this.fail(id, 'KataGo could not start.');
+        continue;
+      }
+      if (!this.ready || !(job.retryAt <= Date.now())) continue;
+      if (job.waitingForStartup) {
+        job.waitingForStartup = false;
+        job.review.started = performance.now();
+      }
+      this.submit(id, job);
+    }
   }
 
   submit(id, job) {
@@ -342,7 +357,7 @@ export class Analysis {
     job.cancelled = true;
     this.clearWatchdog(job);
     this.jobs.delete(id);
-    this.terminate(id);
+    if (!job.waitingForStartup) this.terminate(id);
   }
 
   receive(result) {
@@ -443,7 +458,7 @@ export class Analysis {
   }
 
   startReview(game, { remaining = false, speed = this.options().reviewSpeed } = {}) {
-    if (!this.ready || this.activeReviews.has(game)) return;
+    if (!this.canReview || this.activeReviews.has(game)) return;
     const line = game.line();
     const config = analysisConfig(game, this.defaults, line);
     const review = {

@@ -76,7 +76,7 @@ Choose a server in **Online play**. Only OGS, Pandanet, KGS and PlayOK participa
 | Pandanet | Choose guest viewing or sign in. The native IGS connection uses plaintext and requires your explicit acknowledgement before password sign-in. | Open a completed game in Studio. |
 | KGS | Sign in with a KGS account, or open the linked browser client. | Choose review or SGF download after play. |
 | WBaduk | Use the installed WBaduk client. The public website currently uses HTTP. Use the installed client for authentication. | Drop NGF or SGF files into WBaduk. Check the board and komi before review. |
-| GoQuest | Use the official [iOS](https://apps.apple.com/us/app/goquest/id834841918) or [Android](https://play.google.com/store/apps/details?id=fm.wars.goquest) app. | Paste a public kifu.questgames.net game link, paste SGF text or open an SGF. If the link expired, use a saved record. For links missing komi, verify the editable default of 7. |
+| GoQuest | Use the official [iOS](https://apps.apple.com/us/app/goquest/id834841918) or [Android](https://play.google.com/store/apps/details?id=fm.wars.goquest) app. | Paste a share message or public kifu.questgames.net link, paste SGF text or open an SGF. If the link expired, use a saved record. For links missing komi, verify the editable default of 7. |
 | Dragon Go Server | Use a DGS handle for correspondence turns or visit DGS for challenges, handicap setup and scoring. | Open a public game number or DGS link. Review is available on finished records. |
 | PlayOK | Open the guest lobby or sign in, then select a table. | Review the finished game or save an SGF. |
 
@@ -98,6 +98,8 @@ For local game files, choose multiple records to switch between them. **Save SGF
 - The variation menu can remove a single node and keep its children when the resulting continuation is legal. Pasting a branch checks all its variations before changing the game.
 
 Use **Game → Estimate score** (X) to preview an ownership overlay and estimated score. It uses KataGo when available and local influence when offline. In **File → Merge games into collection**, select open tabs, local SGF files, or both to download one collection. Result warnings on import leave the original SGF values intact. Open **Game info** to correct them.
+
+During engine startup, **Queue review** saves your selection in the current tab. Keep the tab open. Analysis begins automatically when KataGo is ready. You can cancel while waiting. **Review in Studio** uses the same queue for imported records.
 
 KataGo analysis values sent by the server use Black’s perspective. Standard game review defaults to 125 visits per position. In **AI review → Depth**, choose **Quick** to cap game reviews at 24 visits. Quick is useful for spotting large swings, but the evaluations are less precise. Switch back to Standard and select **Review game** to run a deeper pass. Live analysis keeps the visit count from Settings.
 

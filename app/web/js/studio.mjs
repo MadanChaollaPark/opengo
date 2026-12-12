@@ -531,7 +531,7 @@ function renderInspector(item, snapshot) {
   $('annotation-summary').textContent = Object.entries(annotationFields).filter(([key]) => item.node.props[key]).map(([, title]) => title).join(' · ');
   renderReview(item, snapshot, {
     tabId: currentTab().id,
-    ready: analysis.ready,
+    ready: analysis.canReview,
     previewId: bestPreview?.id,
     focus: currentTab().reviewFocus,
     onJump: id => {
@@ -606,8 +606,8 @@ function renderEngine(snapshot, result) {
   $('live').textContent = analysis.live ? 'Stop analysis' : 'Start analysis';
   $('live').setAttribute('aria-pressed', String(analysis.live));
   const reviewing = snapshot.reviewing;
-  $('review').disabled = !analysis.ready && !reviewing;
-  $('review').textContent = reviewing ? 'Stop review' : 'Review game';
+  $('review').disabled = !analysis.canReview && !reviewing;
+  $('review').textContent = reviewing ? 'Stop review' : state === 'starting' ? 'Queue review' : 'Review game';
   const notice = $('analysis-notice');
   notice.textContent = komiNotice(analysisConfig(game(), analysis.defaults).komi) || snapshot.record?.notice || '';
   notice.hidden = !notice.textContent;
@@ -1097,7 +1097,7 @@ function openOnlineReview(sgf, filename, color, speed) {
     currentTab().graphMode = color === 'W' ? 'winrateWhite' : 'winrate';
     scheduleSave();
   }
-  if (analysis.ready) actions.review(false, speed);
+  if (analysis.canReview) actions.review(false, speed);
   else toast('Game opened. Choose Review game when KataGo is ready.');
 }
 const pandanet = new PandanetView(openOnlineReview);
@@ -1387,7 +1387,7 @@ const actions = {
       mobileReviews.delete(item);
       analysis.stopReview('', item);
     }
-    else if (analysis.ready) {
+    else if (analysis.canReview) {
       inspector = 'review';
       chooseTool('play');
       analysis.startReview(item, { remaining, speed });
