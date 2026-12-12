@@ -45,7 +45,7 @@ export function questSgf(data, fallbackKomi) {
 }
 
 export function foxSgf(text) {
-  const roots = parseSgf(text);
+  const roots = parseSgf(text, { foxLineBreaks: true });
   if (roots.length !== 1) throw new Error('Expected a single Fox game.');
   const p = roots[0].props;
   // Some Fox files repeat AP or omit it despite using scaled komi.

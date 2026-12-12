@@ -36,13 +36,22 @@ export function copyBranch(node, renewIds = true) {
   return root;
 }
 
-export function parseSgf(input) {
+export function parseSgf(input, { foxLineBreaks = false } = {}) {
   const source = input.replace(/^\uFEFF/, '');
   const games = [];
   const frames = [];
   let i = 0;
   const fail = message => { throw new SyntaxError(message + ' at character ' + (i + 1)); };
-  const whitespace = () => { while (/\s/.test(source[i] ?? '')) i++; };
+  // Some Fox archive records encode line endings twice. Treat them as
+  // whitespace only between SGF tokens, preserving escapes inside values.
+  function whitespace() {
+    while (i < source.length) {
+      if (/\s/.test(source[i])) i++;
+      else if (foxLineBreaks && source.startsWith('\\r\\n', i)) i += 4;
+      else if (foxLineBreaks && source.startsWith('\\n', i)) i += 2;
+      else break;
+    }
+  }
 
   function readValue(property) {
     const start = ++i;

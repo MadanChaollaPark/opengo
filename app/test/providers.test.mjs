@@ -40,6 +40,15 @@ test('Fox game links preserve 64-bit IDs and use a fixed HTTPS endpoint', async 
   }
 });
 
+test('Fox handles escaped line breaks between tokens and keeps comments and variations intact', () => {
+  const text = String.raw`(;GM[1]FF[4]\r\nSZ[19]C[a\\r\\n\]b]\r\n;B[qd]\r\n(;W[pp])\n(;W[dc]))`;
+  assert.throws(() => parseSgf(text), SyntaxError);
+  const [root] = parseSgf(foxSgf(text));
+  assert.deepEqual(root.props.C, [String.raw`a\r\n]b`]);
+  assert.deepEqual(root.children[0].children.map(node => node.props.W[0]), ['pp', 'dc']);
+  assert.throws(() => foxSgf('(;GM[1]\\xSZ[19])'), SyntaxError);
+});
+
 test('GoQuest record converts passes, escaped names, resignation, size and komi', async () => {
   const id = recordId('goquest','https://kifu.questgames.net/go/a1b2c3?x=1');
   const game = await publicRecord('goquest',id, async url => {
