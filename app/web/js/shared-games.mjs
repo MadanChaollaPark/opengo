@@ -8,8 +8,11 @@ export function recordId(site, value) {
   const fox = site === 'fox';
   const valid = fox ? /^\d{1,22}$/ : /^[\w-]{4,50}$/;
   if (valid.test(text)) return text;
+  // Mobile sharing may include player names and hashtags around the link.
+  // Extract a single URL, then apply the same host and path checks as usual.
+  const links = !fox && text.match(/https?:\/\/[^\s]+/gi);
   let url;
-  try { url = new URL(text); } catch {}
+  try { url = new URL(links?.length === 1 ? links[0] : text); } catch {}
   if (url && ['http:', 'https:'].includes(url.protocol)) {
     const id = fox && url.hostname === 'h5.foxwq.com' ? url.searchParams.get('chessid') :
       !fox && url.hostname === 'kifu.questgames.net' ? url.pathname.match(/^\/go\/([\w-]+)\/?$/)?.[1] : null;
@@ -37,6 +40,12 @@ export function questSgf(data, fallbackKomi) {
       const node = makeNode({ [last]: [parsed[2]] });
       tail.children.push(node);
       tail = node;
+    }
+    // GoQuest records a signed point margin from Black's perspective.
+    const score = /^SCORE:([+-]?\d{1,3}(?:\.5|\.0)?)$/.exec(entry.s);
+    if (last && score) {
+      const margin = Number(score[1]);
+      props.RE = [margin ? (margin > 0 ? 'B+' : 'W+') + Math.abs(margin) : '0'];
     }
     if (last && /^LOSE:(RESIGN|TIME)\b/.test(entry.s)) props.RE = [last + (entry.s.startsWith('LOSE:TIME') ? '+T' : '+R')];
   }

@@ -146,3 +146,20 @@ test('DGS declines stale moves and never offers a scoring move',async () => {
   assert.ok(!(await session.action({action:'open',id:73})).turn);
   assert.deepEqual(moves,[]);
 });
+
+test('GoQuest reads a shared message and rejects ambiguous or unrelated links', () => {
+  const url = 'https://kifu.questgames.net/go/abc123';
+  assert.equal(recordId('goquest', '囲碁クエスト【9路】棋譜 Black vs White\n' + url + ' #囲碁'), 'abc123');
+  assert.throws(() => recordId('goquest', url + ' ' + url));
+  assert.throws(() => recordId('goquest', 'Game https://example.org/go/abc123'));
+  assert.throws(() => recordId('goquest', 'https://example.org/?url=' + url));
+});
+
+test('GoQuest saves scored wins for either side and jigo, independent of who passed last', () => {
+  for (const [margin, result] of [['-2','W+2'], ['4','B+4'], ['0','0'], ['-1.5', 'W+1.5'], ['bad',undefined]]) {
+    const data = { size: 9, players: [], moves: [{m:'B[]'},{m:'W[]', s:'SCORE:' + margin}] };
+    const [root] = parseSgf(questSgf(data,7));
+    assert.equal(root.props.RE?.[0], result);
+    assert.deepEqual(root.children[0].children[0].props.W, ['']);
+  }
+});
