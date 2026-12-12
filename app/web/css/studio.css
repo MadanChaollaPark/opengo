@@ -360,3 +360,26 @@ dialog footer { justify-content: end; border-top: 1px solid var(--line); }
 .online-provider canvas[data-interactive], #pandanet-shared-board[data-interactive] { cursor: crosshair; }
 #pandanet-shared { margin-top: 16px; max-width: 750px; }
 .online-error { color: var(--blunder); }
+
+.tygem-layout { display: grid; grid-template-columns: minmax(270px, 2fr) minmax(420px, 3fr); gap: 18px; align-items: start; }
+#tygem .pandanet-card { line-height: 1.55; overflow-wrap: anywhere; }
+#tygem .pandanet-actions { margin: 12px 0 4px; gap: 8px 14px; }
+#tygem a, #tygem summary { color: var(--green-ink); text-underline-offset: 3px; }
+#tygem summary { padding-inline: 0; white-space: normal; }
+#tygem details, #tygem-preview { padding-top: 12px; margin: 16px 0 0; border-top: 1px solid var(--line); }
+#tygem-error { color: var(--blunder); }
+#tygem p:empty { display: none; }
+#tygem-drop.dragging { outline: 2px dashed var(--focus); background: var(--soft-green); }
+#tygem-preview { display: grid; grid-template-columns: minmax(115px, 1fr) minmax(210px, 2fr); gap: 16px; align-items: center; }
+#tygem-board { width: min(100%, 220px); margin-block: 0; }
+@media (max-width: 820px) { .tygem-layout { grid-template-columns: 1fr; } }
+@media (max-width: 460px) { #tygem-preview { grid-template-columns: 1fr; } }
+#tygem-watch { margin-bottom: 18px; }
+#tygem-watch .pandanet-actions { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+#tygem-close { margin-inline-start: auto; }
+#tygem-frame iframe { display: block; width: 100%; height: max(510px, calc(100dvh - 98px)); border: 1px solid var(--line); border-radius: 8px; background: white; }
+#tygem-list-field, #tygem-list { max-width: 100%; min-width: 0; }
+#tygem-list-field { flex: 1 1 145px; }
+#tygem :is(#tygem-choose, #tygem-embed, #tygem-close, #tygem-download) { border-color: var(--line); }
+#tygem .pandanet-primary:not(:disabled):hover { background: var(--green-ink); }
+#tygem [role="alert"] { color: var(--blunder); }

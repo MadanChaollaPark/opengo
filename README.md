@@ -1,6 +1,6 @@
 # GoBan Studio
 
-GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, KGS, a launcher for Tygem's web game room, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
+GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, KGS, Tygem guest viewing and game record import, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
 
 ## Launch
 
@@ -56,7 +56,13 @@ Choose **KGS** and sign in with your KGS account. Open a live game to watch, or 
 
 ### Tygem
 
-Choose **Tygem** under **Online play** to open Tygem's official browser game room in a new tab. Guests can watch games. To play, sign in on Tygem with the account you use in Tygem Go Lite. Gameplay and matchmaking take place in Tygem's game room. [Tygem web game room guide](https://m.tygem.com/notice/notice_view.html?seq=4995)
+Under **Online play → Tygem**, choose **Watch here** to load the official web lobby inside Studio. **Close viewer** ends the embedded session. Some browsers restrict embedded content or third-party sign-in. Use **Open game room** for a separate tab. **Return to game room** reuses the tab launched by this Studio page. If you opened Tygem elsewhere, switch to that tab yourself to avoid disconnecting it.
+
+To play, choose **Sign in on Tygem** and select the Google G on Tygem’s site. Use the same browser profile to open the room. [Tygem handles sign-in and matchmaking](https://m.tygem.com/notice/notice_view.html?seq=4995). Studio does not read the other tab, save credentials, join Tygem’s queue or import live moves.
+
+For completed games, choose or drop one or more saved GIB or SGF files on the Tygem screen. Pick a record, check the final board and select **Review in Studio** or **Save SGF**. GIB import reads the played line, including Tygem handicap placement, player names, ranks, date, komi and supported results. The default is 19×19 with Korean rules. Select the correct board size for smaller GIB records. If komi is missing the importer assumes 6.5 for an even game and 0 for handicap. Check game information in Studio before relying on estimates. Legacy Korean and Chinese files are supported. Settings lets you choose a fallback encoding.
+
+The general **Open** button and drag-and-drop in Studio also accept 19×19 GIB records. They save as SGF. Keep the original GIB for proprietary data such as chat or timing details.
 
 ## Edit and review
 

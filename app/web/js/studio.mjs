@@ -14,6 +14,8 @@ import { api } from './engine.mjs';
 import { PandanetView } from './pandanet.mjs';
 import { OgsView } from './ogs-view.mjs';
 import { PlayOkView } from './playok-view.mjs';
+import { setupTygem } from './tygem-view.mjs';
+import { readGameFile } from './tygem.mjs';
 import { KgsView } from './kgs-view.mjs';
 import { runAutomatch, serverNames } from './automatch.mjs';
 import { reviewBudget, analysisConfig, bestMoves, beforeMoveResult, appendReviewComments, biggestSwings, effectiveKomi, komiNotice } from './review.mjs';
@@ -750,7 +752,10 @@ function addGames(roots, filename = '', disk) {
 
 async function loadFiles(files) {
   for (const file of files) {
-    try { addGames(importSgf(await file.arrayBuffer()), file.name); }
+    try {
+      const { roots, filename } = await readGameFile(file, settings);
+      addGames(roots, filename);
+    }
     catch (error) { toast(file.name + ' · ' + error.message); }
   }
 }
@@ -967,7 +972,7 @@ async function settingsDialog() {
       field('Candidate labels', 'candidateLabels', { choices: [['winrate', 'Win rate'], ['winrate+visits', 'Win rate + visits'],
         ['winrate+score', 'Win rate + score'], ['score', 'Score']], value: settings.candidateLabels }),
       field('Variation markers', 'style', { choices: [['0', 'Next moves'], ['1', 'Sibling moves'], ['2', 'Hidden']], value: String(Math.min(2, +(game().root.props.ST?.[0] ?? 0))) })),
-    field('Fallback encoding for SGF without a charset', 'fallbackEncoding', {
+    field('Fallback encoding for GIB and SGF without a charset', 'fallbackEncoding', {
       choices: [['', 'Automatic'], ['gb2312', 'GB2312 / GBK'], ['euc-kr', 'EUC-KR'], ['shift_jis', 'Shift_JIS'], ['big5', 'Big5']],
       value: settings.fallbackEncoding,
     }),
@@ -1084,7 +1089,7 @@ async function installEngine(repair) {
 
 let onlineProvider = null;
 let lastProvider = 'pandanet';
-function openOnlineReview(sgf, filename, color) {
+function openOnlineReview(sgf, filename, color, speed) {
   showOnline(null);
   addGames(parseSgf(sgf), filename);
   if (color === 'B' || color === 'W') {
@@ -1092,12 +1097,18 @@ function openOnlineReview(sgf, filename, color) {
     currentTab().graphMode = color === 'W' ? 'winrateWhite' : 'winrate';
     scheduleSave();
   }
-  if (analysis.ready) dispatch('review');
+  if (analysis.ready) actions.review(false, speed);
+  else toast('Game opened. Choose Review game when KataGo is ready.');
 }
 const pandanet = new PandanetView(openOnlineReview);
 const ogs = new OgsView($('ogs'), openOnlineReview);
 const playok = new PlayOkView($('playok'), openOnlineReview);
 const kgs = new KgsView($('kgs'), openOnlineReview);
+
+const refreshTygem = setupTygem($('tygem'), {
+  review: openOnlineReview, download,
+  preferences: () => ({ ...reviewBudget(settings, analysis.defaults), fallbackEncoding: settings.fallbackEncoding, speed: settings.reviewSpeed }),
+});
 
 function showOnline(provider) {
   if (provider === onlineProvider) return;
@@ -1117,12 +1128,16 @@ function showOnline(provider) {
   playok.show(provider === 'playok');
   kgs.show(provider === 'kgs');
   $('tygem').hidden = provider !== 'tygem';
+  if (provider === 'tygem') refreshTygem();
   if (!provider) repaint();
 }
 
 let automatch, clearAutomatchStatus;
 function updateAutomatchButton() {
   const button = $('automatch-toggle');
+  // Tygem handles matchmaking in its own client. Never start a search
+  // on unrelated servers from this screen. An active search can still be cancelled.
+  button.hidden = onlineProvider === 'tygem';
   const local = onlineProvider === 'pandanet';
   button.textContent = local ? 'Pandanet Automatch' : 'Automatch';
   button.title = local ? 'Search only Pandanet with your selected settings' : 'Search across servers';
@@ -1144,6 +1159,7 @@ async function toggleAutomatch() {
     return;
   }
 
+  if (onlineProvider === 'tygem') return;
   const pandanetOnly = onlineProvider === 'pandanet';
   const pandanetOptions = pandanetOnly ? pandanet.matchOptions() : undefined;
   if (pandanetOptions === null) return;
@@ -1366,7 +1382,7 @@ const actions = {
     analysis.sync();
     repaint();
   },
-  review: (remaining = false) => {
+  review: (remaining = false, speed) => {
     const item = game();
     if (analysis.activeReviews.has(item)) {
       mobileReviews.delete(item);
@@ -1375,7 +1391,7 @@ const actions = {
     else if (analysis.ready) {
       inspector = 'review';
       chooseTool('play');
-      analysis.startReview(item, { remaining });
+      analysis.startReview(item, { remaining, speed });
       if (narrowScreen.matches) {
         mobileReviews.add(item);
         requestAnimationFrame(() => $('review-tab').scrollIntoView({ block: 'start' }));

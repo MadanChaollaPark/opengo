@@ -442,14 +442,14 @@ export class Analysis {
     return this.request(game, segment, new Map([[segment.body.moves.length, [game.current]]]), null, undefined, callback);
   }
 
-  startReview(game, { remaining = false } = {}) {
+  startReview(game, { remaining = false, speed = this.options().reviewSpeed } = {}) {
     if (!this.ready || this.activeReviews.has(game)) return;
     const line = game.line();
     const config = analysisConfig(game, this.defaults, line);
     const review = {
       key: this.signature(game, line.at(-1).id, config) + '-' + crypto.randomUUID(),
-      visits: reviewBudget(this.options(), this.defaults).visits,
-      speed: this.options().reviewSpeed === 'quick' ? 'quick' : 'standard',
+      visits: reviewBudget({ ...this.options(), reviewSpeed: speed }, this.defaults).visits,
+      speed: speed === 'quick' ? 'quick' : 'standard',
       started: performance.now(),
       config, completed: 0, total: 0, ids: line.map(node => node.id), results: new Map(), notice: komiNotice(config.komi),
     };

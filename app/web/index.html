@@ -14,7 +14,7 @@
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>GoBan <b>Studio</b></span></div>
     <div class="file-actions">
       <button data-action="new" title="New game (Ctrl+N)">New</button>
-      <button data-action="open" title="Open an SGF file (Ctrl+O)">Open</button>
+      <button data-action="open" title="Open SGF or Tygem GIB (Ctrl+O)">Open</button>
       <button data-action="save" title="Save SGF (Ctrl+S)">Save</button>
       <details class="menu" id="file-menu">
         <summary title="More file actions">File <span aria-hidden="true">⌄</span></summary>
@@ -436,15 +436,63 @@
   </main>
   <main id="tygem" class="online-provider" hidden aria-labelledby="tygem-title">
     <header class="pandanet-heading">
-      <div><h1 id="tygem-title">Tygem</h1></div>
+      <h1 id="tygem-title">Tygem</h1>
+      <a href="https://m.tygem.com/notice/notice_view.html?seq=4995" rel="noopener noreferrer" target="_blank">Game room guide ↗</a>
     </header>
-    <section class="pandanet-card online-signin" aria-label="Tygem web game room">
-      <p>Watch games as a guest, or sign in on Tygem with the account you use in Tygem Go Lite to play.</p>
+    <section id="tygem-watch" aria-label="Official Tygem web room" hidden>
       <div class="pandanet-actions">
-        <a href="http://web.tygem.com/" target="_blank" rel="noopener noreferrer">Open Tygem game room in a new tab</a>
-        <a href="https://www.tygem.com/login.php" target="_blank" rel="noopener noreferrer">Sign in on Tygem</a>
+        <strong>web.tygem.com</strong>
+        <span>For Google sign-in or if the room is blank, close this view and use the separate tab.</span>
+        <button type="button" id="tygem-close">Close viewer</button>
       </div>
+      <div id="tygem-frame"></div>
     </section>
+    <div class="tygem-layout">
+      <section class="pandanet-card" aria-labelledby="tygem-play">
+        <h2 id="tygem-play">Play or watch</h2>
+        <p>Match on Tygem’s official site. If a room is already open, switch to that tab to keep your connection.</p>
+        <div class="pandanet-actions">
+          <button type="button" id="tygem-open" class="pandanet-primary">Open game room</button>
+          <button type="button" id="tygem-embed">Watch here</button>
+          <a href="https://www.tygem.com/login.php" rel="noopener noreferrer" target="_blank">Sign in on Tygem ↗</a>
+        </div>
+        <p id="tygem-status" role="status"></p>
+        <a id="tygem-blocked" hidden href="http://web.tygem.com/" target="_blank" rel="noopener noreferrer">Open Tygem directly ↗</a>
+        <details>
+          <summary>Google sign-in and reconnecting</summary>
+          <p>Choose <strong>Sign in on Tygem</strong>, then the Google G under <span lang="ko">SNS 계정</span>. Open the room in the same browser profile. Guests can watch.</p>
+          <p>If you see <span lang="ko">이미 사용중인 아이디입니다</span>, your account is already connected. Choose <strong lang="ko">아니요</strong> (No) to keep the other session.</p>
+        </details>
+      </section>
+      <section class="pandanet-card" id="tygem-drop" aria-labelledby="tygem-import">
+        <h2 id="tygem-import">Review a finished game</h2>
+        <p>Drop GIB or SGF files here. Records stay on this device.</p>
+        <div class="pandanet-actions">
+          <button type="button" id="tygem-choose">Choose file</button>
+          <input type="file" id="tygem-file" accept=".gib,.sgf,application/x-go-sgf" multiple hidden>
+          <label id="tygem-list-field" hidden>Game file<select id="tygem-list"></select></label>
+          <label id="tygem-size-field" hidden>GIB board
+            <select id="tygem-size"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select>
+          </label>
+        </div>
+        <p id="tygem-error" role="alert"></p>
+        <div id="tygem-preview" hidden>
+          <canvas id="tygem-board" width="440" height="440" aria-label="Final position"></canvas>
+          <div>
+            <h3 id="tygem-players"></h3>
+            <p id="tygem-summary" role="status"></p>
+            <div class="pandanet-actions">
+              <label>Review moves<select id="tygem-color"><option value="">Both</option><option value="B">Black</option><option value="W">White</option></select></label>
+              <label>Depth (visits)<select id="tygem-depth"><option value="standard">Standard</option><option value="quick">Quick</option></select></label>
+            </div>
+            <div class="pandanet-actions">
+              <button type="button" id="tygem-review" class="pandanet-primary">Review in Studio</button>
+              <button type="button" id="tygem-download">Save SGF</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
   <main id="playok" class="online-provider" hidden aria-labelledby="playok-title">
     <header class="pandanet-heading">
@@ -711,11 +759,11 @@
     </section>
   </main>
 
-  <input id="file-picker" type="file" accept=".sgf,.sgfs,application/x-go-sgf,text/plain" multiple hidden>
+  <input id="file-picker" type="file" accept=".gib,.sgf,.sgfs,application/x-go-sgf,text/plain" multiple hidden>
   <dialog id="dialog" aria-labelledby="dialog-title"><form id="dialog-form" method="dialog"><header><h2 id="dialog-title"></h2><button value="cancel" formnovalidate aria-label="Close dialog" title="Close">×</button></header>
     <div id="dialog-fields"></div><footer><button value="cancel" formnovalidate>Cancel</button><button id="dialog-submit" class="primary" value="apply">Apply</button></footer>
   </form></dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
-  <div id="drop-overlay" hidden><strong>Drop SGF files to open</strong></div>
+  <div id="drop-overlay" hidden><strong>Drop SGF or GIB files to open</strong></div>
 </body>
 </html>
