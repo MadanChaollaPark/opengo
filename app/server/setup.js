@@ -62,10 +62,11 @@ async function usableModel(file, signal) {
   return hash.digest('hex') === MODEL_HASH;
 }
 
-function analysisConfig(backend, largeBoards) {
+function analysisConfig(backend, largeBoards, { mux = false } = {}) {
   // Independent positions fill the accelerator's batch even in short searches.
   // Keep the CPU budget unchanged on machines without GPU support.
   const accelerated = backend === 'metal' || backend === 'opencl';
+  const hybrid = mux && backend === 'metal';
   return [
     'reportAnalysisWinratesAs = BLACK',
     'logToStderr = true',
@@ -76,7 +77,14 @@ function analysisConfig(backend, largeBoards) {
       `homeDataDir = ${GPU_DATA_DIR.replaceAll('\\', '/')}`,
     ] : []),
     `numSearchThreadsPerAnalysisThread = ${DEFAULTS.numThreads}`,
-    `nnMaxBatchSize = ${backend === 'eigen' ? 4 : 16}`,
+    // KataGo's Metal pipeline overlaps two GPU and two Core ML queues.
+    // Half-size batches let the next worker start while another is in flight.
+    ...(hybrid ? [
+      'numNNServerThreadsPerModel = 4',
+      'metalDeviceToUseThread0 = 0', 'metalDeviceToUseThread1 = 0',
+      'metalDeviceToUseThread2 = 100', 'metalDeviceToUseThread3 = 100',
+    ] : []),
+    `nnMaxBatchSize = ${hybrid ? 8 : backend === 'eigen' ? 4 : 16}`,
     'nnCacheSizePowerOfTwo = 18',
     'nnMutexPoolSizePowerOfTwo = 14',
     `maxVisits = ${DEFAULTS.maxVisits}`,
@@ -223,7 +231,12 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
       await fsp.rename(tempModel, model);
     }
     const failures = [];
-    const candidates = bundled ? ['opencl', 'eigen'] : FALLBACK_EXECUTABLE ? ['primary', 'fallback'] : ['system'];
+    const candidates = bundled ? ['opencl', 'eigen'] : ['system'];
+    if (FALLBACK_EXECUTABLE) {
+      candidates[0] = 'primary';
+      if (process.platform === 'darwin') candidates.push('gpu-only');
+      candidates.push('fallback');
+    }
     for (const candidate of candidates) {
       signal?.throwIfAborted();
       const directory = path.join(ENGINE_DIR, `${candidate}-${path.basename(temporary)}`);
@@ -244,7 +257,8 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
         }
         const info = await identify(executable, signal);
         const config = path.join(directory, 'analysis.cfg');
-        await fsp.writeFile(config, analysisConfig(info.backend, Boolean(bundled)));
+        const mux = candidate === 'primary' && info.backend === 'metal';
+        await fsp.writeFile(config, analysisConfig(info.backend, Boolean(bundled), { mux }));
         progress(`Testing KataGo ${info.backend}`, 0.9);
         const test = () => probe(executable, config, model, line => {
           if (info.backend === 'opencl') progress('Tuning OpenCL (first run)', 0.95, { detail: line });
@@ -258,7 +272,7 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
         }
         signal?.throwIfAborted();
         const result = { ...info, executable, model, config };
-        if (FALLBACK_EXECUTABLE) result.slot = candidate;
+        if (FALLBACK_EXECUTABLE) result.slot = candidate === 'fallback' ? 'fallback' : 'primary';
         await atomicWrite(INSTALL_FILE, JSON.stringify(result, null, 2) + '\n');
         installed = true;
         progress('Installed', 1);
@@ -268,7 +282,9 @@ async function setup(onProgress = () => {}, signal, { repair = false } = {}) {
         failures.push(`${candidate}: ${error.message}`);
         await atomicWrite(path.join(ENGINE_DIR, 'setup-error.log'), failures.join('\n') + '\n')
           .catch(writeError => console.error(`Could not write setup diagnostics: ${writeError.message}`));
-        if (candidate === 'opencl' || candidate === 'primary') {
+        if (candidate === 'primary' && process.platform === 'darwin') {
+          progress('Testing Metal without the Neural Engine', 0.86);
+        } else if ((candidate !== 'fallback' && FALLBACK_EXECUTABLE) || candidate === 'opencl') {
           progress('GPU unavailable. Testing CPU fallback', 0.76, { detail: error.message });
         }
       } finally {

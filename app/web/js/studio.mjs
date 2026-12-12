@@ -16,13 +16,13 @@ import { OgsView } from './ogs-view.mjs';
 import { PlayOkView } from './playok-view.mjs';
 import { KgsView } from './kgs-view.mjs';
 import { runAutomatch, serverNames } from './automatch.mjs';
-import { analysisConfig, bestMoves, beforeMoveResult, appendReviewComments, biggestSwings, effectiveKomi, komiNotice } from './review.mjs';
+import { reviewBudget, analysisConfig, bestMoves, beforeMoveResult, appendReviewComments, biggestSwings, effectiveKomi, komiNotice } from './review.mjs';
 import { Analysis } from './analysis-ui.mjs';
 import { drawGraph, graphPositions, graphWinrate, graphX, lead, percent, swingChange } from './graph.mjs';
 import { commitSession, committedGame, recoverSession, restoreSession, stageSession, withSessionLock } from './session.mjs';
 
 const defaults = { theme: 'light', sound: true, coordinates: true, forceCoordinates: false, moveNumbers: 'none', lastN: 10,
-  superko: false, visits: '', candidateCount: 5, candidateLabels: 'winrate+visits', ownership: false, graphMode: 'winrate', saveReview: false, fallbackEncoding: '',
+  superko: false, visits: '', reviewSpeed: 'standard', candidateCount: 5, candidateLabels: 'winrate+visits', ownership: false, graphMode: 'winrate', saveReview: false, fallbackEncoding: '',
   treeCollapsed: false, treeHeight: 0, graphHeight: 0 };
 const enginePaths = { katagoPath: 'KataGo executable', model: 'KataGo network', configPath: 'KataGo analysis config' };
 const infoFields = {
@@ -207,7 +207,7 @@ analysis = new Analysis(game, () => settings, repaint, item => {
     repaint();
     requestAnimationFrame(() => $('swing-list').scrollIntoView({ block: 'nearest' }));
   }
-});
+}, scheduleSave);
 for (const tab of tabs) analysis.track(tab.game);
 scheduleSave();
 
@@ -639,6 +639,15 @@ function render() {
   const snapshot = analysis.snapshot(item, line);
   const focus = currentTab().reviewFocus ?? '';
   $('review-focus').value = focus;
+  const speed = $('review-speed');
+  const budget = reviewBudget(settings, analysis.defaults);
+  speed.disabled = snapshot.reviewing;
+  speed.value = snapshot.reviewing ? snapshot.record.speed : settings.reviewSpeed;
+  for (const option of speed.options) {
+    const visits = snapshot.reviewing && option.selected ? snapshot.record.visits : budget[option.value];
+    const label = (option.value === 'quick' ? 'Quick' : 'Standard') + ' · ' + visits + (visits === 1 ? ' visit' : ' visits');
+    if (option.textContent !== label) option.textContent = label;
+  }
   if (focus) {
     snapshot.major = biggestSwings([...snapshot.swings.values()].filter(move => colorCode(move.color) === focus && move.loss > 0));
   }
@@ -953,7 +962,7 @@ async function settingsDialog() {
     grid(field('Theme', 'theme', { choices: [['light', 'Light'], ['dark', 'Dark']], value: settings.theme }),
       field('Move numbers', 'moveNumbers', { choices: [['none', 'None'], ['last', 'Last N moves'], ['all', 'All moves']], value: settings.moveNumbers }),
       field('Last N', 'lastN', { type: 'number', min: 1, max: 9999, value: settings.lastN, required: '' }),
-      field('KataGo visits', 'visits', { type: 'number', min: 1, max: 100000, value: settings.visits, placeholder: String(analysis.defaults.maxVisits ?? 500) }),
+      field('KataGo visits', 'visits', { type: 'number', min: 1, max: 100000, value: settings.visits, placeholder: String(analysis.defaults.maxVisits ?? 125) }),
       field('Candidate moves', 'candidateCount', { type: 'number', min: 1, max: 12, value: settings.candidateCount, required: '' }),
       field('Candidate labels', 'candidateLabels', { choices: [['winrate', 'Win rate'], ['winrate+visits', 'Win rate + visits'],
         ['winrate+score', 'Win rate + score'], ['score', 'Score']], value: settings.candidateLabels }),
@@ -1406,6 +1415,11 @@ $('score-method').addEventListener('change', event => { scoreMethod = event.targ
 $('graph-mode').addEventListener('change', event => {
   if (currentTab().graphMode) currentTab().graphMode = event.target.value;
   else settings.graphMode = event.target.value;
+  scheduleSave();
+  repaint();
+});
+$('review-speed').addEventListener('change', event => {
+  settings.reviewSpeed = event.target.value;
   scheduleSave();
   repaint();
 });

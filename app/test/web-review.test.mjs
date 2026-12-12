@@ -575,3 +575,58 @@ test('offline estimate uses Black perspective, signed influence, komi and prison
   assert.equal(scoreLead, -3.5);
   assert.equal(influenceEstimate(position, { rules: 'chinese', komi: 6.5 }).scoreLead, -6.5);
 });
+
+test('Quick caps only the game review budget and respects smaller custom settings', async () => {
+  const { reviewBudget, reviewTime } = await import('../web/js/review.mjs');
+  assert.equal(reviewBudget({}, {}).visits, 125);
+  assert.equal(reviewBudget({ reviewSpeed: 'quick' }, { maxVisits: 300 }).visits, 24);
+  assert.equal(reviewBudget({ reviewSpeed: 'quick', visits: 10 }, {}).visits, 10);
+  assert.equal(reviewBudget({ reviewSpeed: 'standard', visits: 400 }, {}).visits, 400);
+  assert.deepEqual([.4, 12, 60, 62.8].map(reviewTime), ['1s', '12s', '1m', '1m 3s']);
+});
+
+test('a cancelled Quick review survives reopening, resumes missing turns and can be deepened', async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { getElementById: () => ({ addEventListener() {} }) };
+  let Analysis;
+  try { ({ Analysis } = await import('../web/js/analysis-ui.mjs')); }
+  finally { globalThis.document = previousDocument; }
+  const options = { reviewSpeed: 'quick', visits: 155 };
+  const create = () => Object.assign(Object.create(Analysis.prototype), {
+    defaults: {}, jobs: new Map(), liveResults: new WeakMap(), signatures: new WeakMap(),
+    reviews: new WeakMap(), activeReviews: new Map(), imported: new WeakMap(), savedReviews: new WeakMap(),
+    validated: new WeakMap(), reviewLines: new WeakMap(), online: true, status: { engine: 'ready' },
+    prefix: 'test', serial: 0, redraw() {}, options: () => options, submit() {}, terminate() {},
+  });
+  const game = new Game(parseSgf('(;SZ[9];B[dd];W[gg];B[gd];W[dg])')[0]);
+  const first = create();
+  first.startReview(game);
+  const [[id, job]] = first.jobs;
+  assert.equal(job.body.maxVisits, 24);
+  first.startReview(game);
+  assert.equal(first.jobs.size, 1);
+  const final = (id, turnNumber) => ({ id, turnNumber, isDuringSearch: false,
+    rootInfo: { visits: 26, scoreLead: 0, winrate: .5 }, moveInfos: [] });
+  for (const turn of [3, 0, 1]) first.receive(final(id, turn));
+  first.receive({ ...final(id, 4), isDuringSearch: true });
+  first.stopReview('', game);
+  first.receive(final(id, 2));
+  assert.equal(first.reviewVersion(game), 1);
+  const saved = serializeSgf([first.reviewRoot(game)]);
+  const reopened = new Game(parseSgf(saved)[0]);
+  const next = create();
+  next.track(reopened);
+  assert.equal(next.snapshot(reopened, reopened.line()).covered, 3);
+  next.startReview(reopened, { remaining: true });
+  const [[resumeId, resume]] = next.jobs;
+  assert.deepEqual([...resume.pending], [2, 4]);
+  for (const turn of [4, 2]) next.receive(final(resumeId, turn));
+  assert.equal(next.snapshot(reopened, reopened.line()).complete, true);
+  options.reviewSpeed = 'standard';
+  next.startReview(reopened, { remaining: true });
+  const [[, deeper]] = next.jobs;
+  assert.deepEqual([...deeper.pending], [0, 1, 2, 3, 4]);
+  assert.equal(deeper.body.maxVisits, 155);
+  next.stopReview('', reopened);
+  assert.equal(next.snapshot(reopened, reopened.line()).complete, true);
+});

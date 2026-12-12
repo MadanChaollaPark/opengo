@@ -95,3 +95,13 @@ test('managed analysis batches independent positions on the GPU and bounds CPU w
   }
   assert.match(analysisConfig('opencl', true), /maxBoardSizeForNNBuffer = 25/);
 });
+
+test('hybrid execution is opt-in and confined to Metal', () => {
+  const { analysisConfig } = require('../server/setup');
+  const cfg = analysisConfig('metal', false, { mux: true });
+  assert.match(cfg, /numNNServerThreadsPerModel = 4/);
+  assert.match(cfg, /nnMaxBatchSize = 8/);
+  assert.match(cfg, /metalDeviceToUseThread3 = 100/);
+  assert.doesNotMatch(analysisConfig('metal', false), /metalDeviceToUseThread/);
+  assert.doesNotMatch(analysisConfig('opencl', false, { mux: true }), /metalDeviceToUseThread/);
+});

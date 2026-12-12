@@ -3,6 +3,21 @@ import { BLACK, WHITE, colorCode, gameRules, emptyPosition, applySetup, groupAt,
 import { copyBranch } from './sgf.mjs';
 import { gameInfoNode } from './game.mjs';
 
+// Review speed is separate from analysis of the current position. Snapshot
+// the budget once so an edited setting cannot change a later setup segment.
+export function reviewBudget(options, defaults) {
+  const standard = options.visits || defaults.maxVisits || 125;
+  const quick = Math.min(24, standard);
+  return { standard, quick, visits: options.reviewSpeed === 'quick' ? quick : standard };
+}
+
+export function reviewTime(seconds) {
+  const rounded = Math.max(1, Math.round(seconds));
+  if (rounded < 60) return rounded + 's';
+  const rest = rounded % 60;
+  return Math.floor(rounded / 60) + 'm' + (rest ? ' ' + rest + 's' : '');
+}
+
 export function analysisConfig(game, defaults = {}, line = game.line()) {
   const props = gameInfoNode(line)?.props;
   const komi = Number(props?.KM?.[0] ?? defaults.komi ?? 0);

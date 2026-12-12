@@ -71,7 +71,11 @@ Choose **Tygem** under **Online play** to open Tygem's official browser game roo
 
 Use **Game → Estimate score** (X) to preview an ownership overlay and estimated score. It uses KataGo when available and local influence when offline. In **File → Merge games into collection**, select open tabs, local SGF files, or both to download one collection. Result warnings on import leave the original SGF values intact. Open **Game info** to correct them.
 
-KataGo analysis values sent by the server use Black’s perspective. The default is 125 visits per position, about 2.5 seconds on the tested GTX 1050 Ti with the bundled network. `maxTime` limits seconds per analyzed position, with `0` disabling the time limit. The server stores settings in `app/data/settings.json`. Empty engine path settings use the managed installation under `app/engine/`.
+KataGo analysis values sent by the server use Black’s perspective. Standard game review defaults to 125 visits per position. In **AI review → Depth**, choose **Quick** to cap game reviews at 24 visits. Quick is useful for spotting large swings, but the evaluations are less precise. Switch back to Standard and select **Review game** to run a deeper pass. Live analysis keeps the visit count from Settings.
+
+The app saves finished positions to the browser session every 12 positions and when you cancel. **Review remaining** resumes a partial review, including after reopening in the same browser at the same local address. It rechecks positions with fewer visits than the selected budget. Changing the player filter only changes the list of drops.
+
+`maxTime` limits seconds per analyzed position, with `0` disabling the time limit. The server stores settings in `app/data/settings.json`. Empty engine path settings use the managed installation under `app/engine/`.
 
 ## Troubleshooting
 

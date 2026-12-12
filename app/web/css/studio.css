@@ -139,7 +139,9 @@ progress { accent-color: var(--green); }
 #review-progress, #swing-caption { font-size: 12px; color: var(--muted); padding: 4px 2px; }
 #swing-caption { margin: 0; }
 #review-progress .cancel-review { float: right; border-color: var(--line); padding: 1px 6px; }
-#review-progress progress { width: 100%; }
+#review-progress progress { display: block; width: 100%; margin: 4px 0; }
+#review-progress small { display: block; margin-top: 3px; font-size: 12px; }
+#review-speed { min-width: 0; max-width: 100%; }
 #swing-list { display: grid; gap: 3px; }
 .swing { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; padding: 4px; }
 .swing button { border-color: var(--line); font-size: 11px; padding: 3px 4px; }

@@ -1,5 +1,5 @@
 ﻿import { api, EngineConnection } from './engine.mjs';
-import { analysisSegments, reviewSwings, biggestSwings, analysisConfig, komiNotice, readReview, writeReviewRuns } from './review.mjs';
+import { reviewBudget, analysisSegments, reviewSwings, biggestSwings, analysisConfig, komiNotice, readReview, writeReviewRuns } from './review.mjs';
 import { positionSignature } from './game.mjs';
 import { graphPositions } from './graph.mjs';
 import { toast } from './ui.mjs';
@@ -9,7 +9,8 @@ function sameConfig(a, b) {
 }
 
 export class Analysis {
-  constructor(currentGame, options, redraw, onReviewSaved) {
+  constructor(currentGame, options, redraw, onReviewSaved, onCheckpoint) {
+    this.onCheckpoint = onCheckpoint;
     this.currentGame = currentGame;
     this.options = options;
     this.redraw = redraw;
@@ -117,18 +118,20 @@ export class Analysis {
     return entries;
   }
 
-  completedReviews(game) {
+  savedRuns(game) {
     const records = [...this.imported?.get(game) ?? []];
     for (const review of this.reviews.get(game)?.values() ?? []) {
       if (!review.error && review.completed === review.total) records.push(review);
       else if (review.previous && review.previous.completed === review.previous.total && !review.previous.error) records.push(review.previous);
+      else if (review.checkpoint) records.push(review.checkpoint);
+      else if (review.previous?.checkpoint) records.push(review.previous.checkpoint);
     }
     return records;
   }
 
   reviewedResults(game) {
     const results = new Map();
-    for (const review of this.completedReviews(game)) {
+    for (const review of this.savedRuns(game)) {
       for (const [id, result] of this.validResults(game, review)) results.set(id, result);
     }
     // Optional SGF comments have room for one evaluation per node.
@@ -139,7 +142,7 @@ export class Analysis {
 
   reviewRoot(game) {
     this.track(game);
-    const completed = this.completedReviews(game);
+    const completed = this.savedRuns(game);
     if (!completed.length && !this.imported.get(game).length) return game.root;
     const unique = new Map();
     for (const review of completed) {
@@ -270,7 +273,7 @@ export class Analysis {
     const { config } = segment;
     const signatures = new Map([...targets.values()].flat().map(key => [key, this.signature(game, key, config)]));
     const body = {
-      id, ...segment.body, maxVisits: this.options().visits || this.defaults.maxVisits || 500,
+      id, ...segment.body, maxVisits: review?.visits ?? (this.options().visits || this.defaults.maxVisits || 125),
       includeOwnership: !review, priority: review ? 0 : 10,
     };
     if (estimate) {
@@ -371,8 +374,11 @@ export class Analysis {
     if (!result.isDuringSearch) {
       job.pending.delete(result.turnNumber);
       this.watchTurn(result.id, job);
-      if (review && ++review.completed === review.total) {
-        this.finishReview(game, review);
+      if (review) {
+        review.completed++;
+        review.elapsed = (performance.now() - review.started) / 1000;
+        if (review.completed === review.total) this.finishReview(game, review);
+        else if (review.completed % 12 === 0) this.checkpoint(game, review);
       }
       if (!job.pending.size) {
         this.jobs.delete(result.id);
@@ -437,11 +443,14 @@ export class Analysis {
   }
 
   startReview(game, { remaining = false } = {}) {
-    if (!this.ready) return;
+    if (!this.ready || this.activeReviews.has(game)) return;
     const line = game.line();
     const config = analysisConfig(game, this.defaults, line);
     const review = {
       key: this.signature(game, line.at(-1).id, config) + '-' + crypto.randomUUID(),
+      visits: reviewBudget(this.options(), this.defaults).visits,
+      speed: this.options().reviewSpeed === 'quick' ? 'quick' : 'standard',
+      started: performance.now(),
       config, completed: 0, total: 0, ids: line.map(node => node.id), results: new Map(), notice: komiNotice(config.komi),
     };
     if (!this.reviews.has(game)) this.reviews.set(game, new Map());
@@ -460,7 +469,11 @@ export class Analysis {
     if (remaining) {
       const { reviewResults } = this.snapshot(game, line);
       for (const segment of segments) for (const [turn, ids] of segment.targets) {
-        if (!ids.every(id => reviewResults.has(id))) continue;
+        // A Quick result must not count as Standard after a speed change.
+        if (!ids.every(id => {
+          const result = reviewResults.get(id);
+          return result && (result.rootInfo.visits == null || result.rootInfo.visits >= review.visits);
+        })) continue;
         for (const id of ids) review.results.set(id, { signature: this.signature(game, id, config), result: reviewResults.get(id) });
         segment.targets.delete(turn);
       }
@@ -477,7 +490,19 @@ export class Analysis {
     this.redraw();
   }
 
+  checkpoint(game, review) {
+    if (!review.results?.size || review.checkpoint?.results.size === review.results.size) return;
+    // During a full re-run, keep the last complete review on disk until the
+    // replacement finishes. A checkpoint contains only finalized positions.
+    if (review.previous && !review.previous.error && review.previous.completed === review.previous.total) return;
+    const { key, config, ids, results } = review;
+    review.checkpoint = { key, config, ids, results: new Map(results) };
+    if (this.savedReviews) this.savedReviews.set(game, this.reviewVersion(game) + 1);
+    this.onCheckpoint?.();
+  }
+
   finishReview(game, review) {
+    review.checkpoint = undefined;
     review.previous = undefined;
     review.segments = undefined;
     this.activeReviews.delete(game);
@@ -496,6 +521,7 @@ export class Analysis {
     for (const [game, review] of this.activeReviews) {
       if (onlyGame && game !== onlyGame) continue;
       review.error = message || 'Review stopped.';
+      this.checkpoint(game, review);
       this.activeReviews.delete(game);
       review.segments = undefined;
     }

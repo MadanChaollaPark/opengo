@@ -657,6 +657,12 @@
           <label class="review-focus">Review moves
             <select id="review-focus"><option value="">Both players</option><option value="B">Black</option><option value="W">White</option></select>
           </label>
+          <label class="review-focus">Depth
+            <select id="review-speed" aria-label="Game review depth" title="Quick uses fewer visits for a faster, less precise review. Live analysis is unchanged.">
+              <option value="standard">Standard · 125 visits</option>
+              <option value="quick">Quick · 24 visits</option>
+            </select>
+          </label>
           <div id="review-progress"></div>
           <p id="swing-caption" hidden>Biggest win-rate swings from the reviewed line</p>
           <div id="swing-list"></div>
