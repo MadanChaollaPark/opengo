@@ -24,6 +24,7 @@ class OgsSession {
     this.pending = new Map();
     this.requestId = 0;
     this.target = null;
+    this.restoring = false;
     this.game = null;
     this.chat = [];
     this.search = null;
@@ -32,7 +33,7 @@ class OgsSession {
   snapshot() {
     return { provider: 'ogs', status: this.status, message: this.message, user: this.user,
       games: this.games, mine: this.mine, invites: this.invites, bots: this.bots,
-      target: this.target, game: this.game, search: this.search, busy: this.busy, chat: this.chat,
+      target: this.target, game: this.game, restoring: this.restoring, search: this.search, busy: this.busy, chat: this.chat,
       outgoing: this.outgoing, history: this.history, stats: this.stats, oauthAvailable: !!this.clientId };
   }
 
@@ -63,6 +64,7 @@ class OgsSession {
     this.message = 'Connecting to OGS…';
     this.game = null;
     this.target = null;
+    this.restoring = false;
     this.chat = [];
     this.search = null;
     try {
@@ -178,7 +180,7 @@ class OgsSession {
       if (socket.readyState === 1) this.send('net/ping', { client: Date.now() });
     }, 15000);
     this.ping.unref();
-    if (this.target) this.send('game/connect', { game_id: this.target, chat: true });
+    if (this.target) this.openGame(this.target);
     if (this.user) {
       this.send('automatch/list', {});
       if (this.outgoing) this.keepChallengeAlive();
@@ -218,6 +220,7 @@ class OgsSession {
     this.stats = null;
     this.game = null;
     this.target = null;
+    this.restoring = false;
     this.chat = [];
     this.outgoing = null;
   }
@@ -268,7 +271,7 @@ class OgsSession {
     }
     if (type === 'automatch/start' && Number.isSafeInteger(data?.game_id)) {
       this.search = null;
-      this.openGame(data.game_id);
+      this.openGame(data.game_id, true);
       this.message = 'OGS found an opponent.';
       return;
     }
@@ -282,7 +285,7 @@ class OgsSession {
       if (item && [item.black.id, item.white.id].includes(this.user.id)) {
         this.mine = item.phase === 'finished' ? this.mine.filter(game => game.id !== item.id) :
           [item, ...this.mine.filter(game => game.id !== item.id)].slice(0, 50);
-        if (this.target == null && item.phase === 'playing') this.openGame(item.id);
+        if (this.target == null && item.phase === 'playing') this.openGame(item.id, true);
       }
       return;
     }
@@ -294,6 +297,7 @@ class OgsSession {
     const game = this.game;
     if (event === 'gamedata') {
       this.game = fromGameData({ ...data, game_id: this.target }, this.user, (game?.revision ?? 0) + 1);
+      this.restoring = false;
       if (this.outgoing?.game_id === this.target && this.game.phase !== 'waiting') {
         this.clearChallenge();
         this.message = 'OGS challenge accepted.';
@@ -301,7 +305,12 @@ class OgsSession {
       if (this.game.phase === 'finished') void this.finishGame(this.game);
       return;
     }
-    if (!game || game.id !== this.target) return;
+    if (event === 'error') {
+      this.message = typeof data === 'string' ? data.slice(0, 250) : 'OGS could not open that game.';
+      return;
+    }
+    // Incremental events cannot certify a board after a missed move or a reconnect.
+    if (this.restoring || !game || game.id !== this.target) return;
     if (event === 'move') {
       if (!Array.isArray(data?.move) || data.move_number <= game.moves.length) return;
       if (data.move_number !== game.moves.length + 1) { this.sync(); return; }
@@ -344,8 +353,6 @@ class OgsSession {
     } else if (event === 'undo_accepted') {
       game.undo = null;
       this.sync();
-    } else if (event === 'error') {
-      this.message = typeof data === 'string' ? data.slice(0, 250) : 'OGS could not open that game.';
     }
   }
 
@@ -359,13 +366,16 @@ class OgsSession {
     } catch { /* The completed game remains available for review. */ }
   }
 
-  openGame(id) {
+  openGame(id, own = false) {
     if (this.target && this.target !== id) this.send('game/disconnect', { game_id: this.target });
     if (this.target !== id) {
+      this.restoring = false;
       this.game = null;
       this.chat = [];
     }
     this.target = id;
+    this.restoring ||= own || Boolean(this.game?.ownColor && this.game.phase !== 'finished') ||
+      this.mine.some(item => item.id === id && item.phase !== 'finished');
     this.send('game/connect', { game_id: id, chat: true });
   }
 
@@ -441,6 +451,9 @@ class OgsSession {
     if (action === 'open') return this.openGame(integer(body.id, 1, 1e10, 'OGS game ID'));
     if (action === 'sync') return this.sync();
     this.requireAccount();
+    if (this.restoring && ['automatch', 'accept', 'challenge'].includes(action)) {
+      throw new OnlineError('Wait for OGS to restore the current board before starting another game.');
+    }
     if (action === 'mine') return this.listMine();
     if (action === 'history') return this.listHistory();
     if (action === 'automatch') {
@@ -480,7 +493,7 @@ class OgsSession {
         await this.rest(`/api/v1/me/challenges/${invite.id}`, { method: 'DELETE' });
       this.invites = this.invites.filter(item => item !== invite);
       const id = res?.game_id ?? res?.game?.id ?? invite.gameId;
-      if (action === 'accept' && Number.isSafeInteger(id)) this.openGame(id);
+      if (action === 'accept' && Number.isSafeInteger(id)) this.openGame(id, true);
       return;
     }
     if (action === 'challenge') return this.challenge(body);
@@ -543,6 +556,7 @@ class OgsSession {
   }
 
   async gameAction(action, body) {
+    if (this.restoring) throw new OnlineError('Wait for OGS to restore the current board. Try Sync board if needed.');
     const game = this.game;
     if (action === 'chat' && game?.id === body.id) {
       const text = typeof body.message === 'string' ? body.message.trim() : '';

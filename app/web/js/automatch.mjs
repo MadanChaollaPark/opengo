@@ -70,6 +70,10 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
       return;
     }
     if (!pandanetOnly && provider === 'playok' && state.status === 'disconnected') continue;
+    if (provider === 'ogs' && state.restoring) {
+      onStatus('Wait for OGS to restore the current board before searching.');
+      return;
+    }
     if (activeGame(state) || (provider === 'pandanet' && state.search?.phase === 'found')) {
       onStatus('A game is already in progress on ' + serverNames[provider] + '.');
       return;
@@ -137,7 +141,7 @@ export async function runAutomatch({ signal, onStatus, onMatch, onLateMatch, cal
     const cancelOptions = isPandanet ? { requestId: crypto.randomUUID() } : undefined;
     const matched = state => isPandanet
       ? state.search?.phase === 'found' || activeGame(state)
-      : state.target !== existingGameId && (activeGame(state) || (provider === 'ogs' && state.message === 'OGS found an opponent.'));
+      : state.target !== existingGameId && (activeGame(state) || (provider === 'ogs' && (state.restoring || state.message === 'OGS found an opponent.')));
     let attempted = false;
     let state;
     try {

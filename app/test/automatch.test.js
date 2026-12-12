@@ -236,3 +236,20 @@ test('an existing manual queue is left alone', async () => {
   assert.deepEqual(result.actions, []);
   assert.match(result.statuses.at(-1), /Finish or cancel the current request on Online Go Server/);
 });
+
+test('dashboard waits when OGS is restoring a game with no board yet', async () => {
+  const result = await testSearch(() => {}, {}, { ogs: { status: 'online', target: 555, restoring: true } });
+  assert.deepEqual(result.actions, []);
+  assert.match(result.statuses.at(-1), /restore the current board/);
+});
+
+test('OGS match is recognized before the board arrives even if its status text changes', async () => {
+  const result = await testSearch((provider, body, states) => {
+    nativeQueues(provider, body, states);
+    if (provider === 'ogs' && !body && states.ogs.search) {
+      Object.assign(states.ogs, { target: 555, restoring: true, search: null, message: 'Reconnected' });
+    }
+  });
+  assert.deepEqual(result.matches, ['ogs']);
+  assert.ok(result.actions.some(([provider, action]) => provider === 'pandanet' && action === 'cancelAutomatch'));
+});

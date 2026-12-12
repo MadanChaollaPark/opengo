@@ -348,3 +348,51 @@ test('PlayOK distinguishes captures from normal coordinates and decodes dead gro
   assert.deepEqual(state.dead, [0, 2, 10]);
   assert.equal(readPlayokState([90, 103, 2, -1, -1, 2, 1, 1, 80, 100], 9).turn, null);
 });
+
+test('OGS reconnect and sync wait for a fresh board before allowing actions', async t => {
+  let socket;
+  const session = new OgsSession({ makeSocket: () => (socket = new OgsSocket(() => ({}))) });
+  t.after(() => session.disconnect());
+  session.user = { id: 18 };
+  session.http = {};
+  await session.connect();
+  await session.action({ action: 'open', id: 555 });
+  socket.push(['game/555/gamedata', board]);
+  const old = { id: 555, revision: session.game.revision };
+  socket.dispatchEvent(new Event('close'));
+  assert.equal(session.status, 'disconnected');
+  await session.action({ action: 'reconnect' });
+  assert.equal(session.snapshot().restoring, true);
+  assert.ok(socket.frames.some(([type, data]) => type === 'game/connect' && data.game_id === 555));
+  socket.push(['game/555/move', { move_number: 1, move: [2, 2] }]);
+  socket.push(['game/111/gamedata', board]);
+  assert.equal(session.game.moves.length, 0);
+  for (const action of ['move', 'pass', 'undo', 'resign', 'automatch', 'challenge', 'accept']) {
+    await assert.rejects(session.action({ action, ...old, point: 20 }), /restore/);
+  }
+  assert.ok(!socket.frames.some(([type]) => type === 'game/move'));
+  socket.push(['game/555/gamedata', { ...board, moves: [[2, 2], [6, 6]] }]);
+  assert.equal(session.snapshot().restoring, false);
+  assert.equal(session.game.moves.length, 2);
+  await assert.rejects(session.action({ action: 'pass', ...old }), /position changed/);
+  await session.action({ action: 'sync' });
+  socket.push(['game/555/error', 'Retry']);
+  assert.equal(session.snapshot().restoring, true);
+  await session.action({ action: 'sync' });
+  socket.push(['game/555/gamedata', board]);
+  await session.action({ action: 'pass', id: 555, revision: session.game.revision });
+  assert.equal(socket.frames.filter(([type]) => type === 'game/move').length, 1);
+});
+
+test('OGS locks an announced match before gamedata, then clears the lock on logout', async t => {
+  const session = new OgsSession({ makeSocket: () => new OgsSocket(() => ({})) });
+  t.after(() => session.disconnect());
+  session.user = { id: 18 };
+  await session.connect();
+  session.receive(['automatch/start', { game_id: 555 }]);
+  assert.equal(session.snapshot().restoring, true);
+  assert.equal(session.game, null);
+  await assert.rejects(session.action({ action: 'automatch' }), /restore/);
+  await session.action({ action: 'logout' });
+  assert.equal(session.snapshot().restoring, false);
+});

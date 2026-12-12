@@ -94,11 +94,12 @@ export class OgsView extends OnlineSessionView {
 
   render() {
     if (!this.visible) return;
-    const { status, message, game, user, search, outgoing, stats, chat = [], bots = [] } = this.state;
+    const { status, message, game, user, restoring, search, outgoing, stats, chat = [], bots = [] } = this.state;
     const connected = status === 'online';
     const disconnected = status === 'disconnected';
     const busy = Boolean(this.working || this.state.busy);
     this.role('status').textContent = this.working === 'login' ? 'Signing in to OGS…' :
+      restoring && connected ? 'Waiting for the current OGS board. Try Sync board if needed.' :
       search ? 'Searching for an opponent…' : user && connected ? `${label(user)} · ${message || 'Online'}` : message || 'Connect to OGS.';
     this.role('signin').hidden = connected || disconnected;
     this.role('lobby').hidden = !connected && !disconnected;
@@ -115,18 +116,18 @@ export class OgsView extends OnlineSessionView {
         `${stats.wins} W · ${stats.losses} L · ${stats.draws} draws · latest ${stats.sample} finished games`;
     }
     for (const button of this.section.querySelectorAll('button:not([data-list-item])')) button.disabled = busy;
-    this.form('automatch').querySelector('button[type=submit]').disabled = busy || !!(search || outgoing) || !connected;
-    this.form('challenge').querySelector('button[type=submit]').disabled = busy || !!(search || outgoing) || !connected;
+    this.form('automatch').querySelector('button[type=submit]').disabled = busy || !!(search || outgoing || restoring) || !connected;
+    this.form('challenge').querySelector('button[type=submit]').disabled = busy || !!(search || outgoing || restoring) || !connected;
     const signature = JSON.stringify(bots);
     if (signature !== this.botSignature) {
       this.botSignature = signature;
       this.form('challenge').elements.bot.replaceChildren(element('option', { value: '' }, 'Select a bot'),
         ...bots.slice(0, 50).map(bot => element('option', { value: bot.id }, label(bot))));
     }
-    this.renderList(busy || !connected);
+    this.renderList(busy || !connected || (restoring && this.list === 'invites'));
     this.role('empty').hidden = !!game;
     this.role('board-panel').hidden = !game;
-    this.button('sync').hidden = !connected || !game || game.phase === 'finished';
+    this.button('sync').hidden = !connected || !this.state.target || game?.phase === 'finished';
     if (!game) {
       this.role('game-title').textContent = this.state.target ? 'Loading game #' + this.state.target : 'Game board';
       this.renderBoard(null, false);
@@ -140,7 +141,7 @@ export class OgsView extends OnlineSessionView {
     const scoring = game.phase === 'scoring';
     const playing = game.phase === 'playing';
     const finished = game.phase === 'finished';
-    const good = connected && !busy && !game.movePending && !!game.ownColor;
+    const good = connected && !restoring && !busy && !game.movePending && !!game.ownColor;
     this.role('controls').hidden = !game.ownColor || finished;
     this.role('review').hidden = !finished;
     this.button('pass').hidden = !playing;
@@ -158,7 +159,7 @@ export class OgsView extends OnlineSessionView {
     this.button('acceptUndo').disabled = !good;
     this.button('cancelUndo').hidden = !!game.undo?.sender && !sentUndo;
     this.button('cancelUndo').disabled = !good;
-    this.form('chat').hidden = !user || !connected;
+    this.form('chat').hidden = !user || !connected || restoring;
     const chatKey = JSON.stringify(chat);
     if (chatKey !== this.chatKey) {
       this.chatKey = chatKey;
@@ -169,7 +170,7 @@ export class OgsView extends OnlineSessionView {
     }
     this.button('resign').disabled = !good;
     const boardMessage = finished ? 'Result ' + (game.result || 'pending') : disconnected ? 'Disconnected' :
-      scoring ? 'Scoring · select dead groups' : playing ?
+      restoring ? 'Restoring board' : scoring ? 'Scoring · select dead groups' : playing ?
         (game.turn === game.ownColor ? 'Your turn' : game.turn === 'B' ? 'Black to play' : 'White to play') :
         'Waiting for opponent';
     this.role('turn').textContent = boardMessage + ' · Move ' + game.moves.length;
