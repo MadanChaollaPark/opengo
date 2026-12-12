@@ -1,6 +1,6 @@
 import { readGameFile } from './tygem.mjs';
 import { Game } from './game.mjs';
-import { analysisSegments } from './review.mjs';
+import { analysisConfig, analysisSegments } from './review.mjs';
 import { serializeSgf } from './sgf.mjs';
 import { drawBoard } from './board.mjs';
 
@@ -81,6 +81,12 @@ export function setupTygem(root, { review, download, preferences }) {
     refresh();
   };
 
+  setupRecords(root, { review, download, preferences });
+  return refresh;
+}
+
+export function setupRecords(root, { review, download, preferences }) {
+  const get = id => root.querySelector('#' + root.id + '-' + id);
   const input = get('file');
   const pick = get('choose');
   const drop = get('drop');
@@ -121,7 +127,7 @@ export function setupTygem(root, { review, download, preferences }) {
         props[color + 'R']?.[0]].filter(Boolean).join(' ');
       get('players').textContent = player('B') + ' vs ' + player('W');
       get('summary').textContent = [props.DT?.[0], position.width + '×' + position.height,
-        position.moveCount + ' moves', props.KM && 'Komi ' + props.KM[0], props.HA && props.HA[0] + ' stones',
+        position.moveCount + ' moves', props.KM && 'Komi ' + analysisConfig(game).komi, +props.HA?.[0] > 1 && props.HA[0] + ' stones',
         props.RE?.[0] || 'No result recorded'].filter(Boolean).join(' · ');
       get('color').value = '';
       get('depth').value = speed;
@@ -163,5 +169,5 @@ export function setupTygem(root, { review, download, preferences }) {
   get('review').onclick = () => {
     if (record) review(record.sgf, record.filename, get('color').value, get('depth').value);
   };
-  return refresh;
+  return choose;
 }

@@ -14,7 +14,7 @@
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span><span>GoBan <b>Studio</b></span></div>
     <div class="file-actions">
       <button data-action="new" title="New game (Ctrl+N)">New</button>
-      <button data-action="open" title="Open SGF or Tygem GIB (Ctrl+O)">Open</button>
+      <button data-action="open" title="Open SGF, GIB or NGF (Ctrl+O)">Open</button>
       <button data-action="save" title="Save SGF (Ctrl+S)">Save</button>
       <details class="menu" id="file-menu">
         <summary title="More file actions">File <span aria-hidden="true">⌄</span></summary>
@@ -52,11 +52,15 @@
     <span id="automatch-games"></span>
   </div>
   <nav id="online-servers" aria-label="Go servers" hidden>
-    <button type="button" data-action="online-pandanet" aria-pressed="false">Pandanet</button>
-    <button type="button" data-action="online-ogs" aria-pressed="false">Online Go Server</button>
-    <button type="button" data-action="online-playok" aria-pressed="false">PlayOK</button>
-    <button type="button" data-action="online-kgs" aria-pressed="false">KGS</button>
+    <button type="button" data-action="online-fox" aria-pressed="false">Fox Weiqi</button>
     <button type="button" data-action="online-tygem" aria-pressed="false">Tygem</button>
+    <button type="button" data-action="online-ogs" aria-pressed="false">OGS</button>
+    <button type="button" data-action="online-pandanet" aria-pressed="false">Pandanet</button>
+    <button type="button" data-action="online-kgs" aria-pressed="false">KGS</button>
+    <button type="button" data-action="online-wbaduk" aria-pressed="false">WBaduk</button>
+    <button type="button" data-action="online-goquest" aria-pressed="false">GoQuest</button>
+    <button type="button" data-action="online-dragon" aria-pressed="false">Dragon Go Server</button>
+    <button type="button" data-action="online-playok" aria-pressed="false">PlayOK</button>
   </nav>
   <main id="pandanet" hidden aria-labelledby="pandanet-title">
     <header class="pandanet-heading">
@@ -434,7 +438,107 @@
       </section>
     </div>
   </main>
-  <main id="tygem" class="online-provider" hidden aria-labelledby="tygem-title">
+  <main id="fox" class="online-provider record-provider" hidden aria-labelledby="fox-title">
+    <header class="pandanet-heading">
+      <h1 id="fox-title">Fox Weiqi</h1>
+      <a href="https://www.foxwq.com/qipu.html?lang=en" target="_blank" rel="noopener noreferrer">Fox game archive ↗</a>
+    </header>
+    <div class="server-layout">
+      <div class="pandanet-card">
+        <h2>Play on Fox</h2>
+        <p>Use the Fox client to play. On Windows, choose Fox Weiqi in the OpenGo launcher to open your installed client.</p>
+        <div class="pandanet-actions">
+          <a href="https://www.foxwq.com/soft/foreign.html?lang=en" target="_blank" rel="noopener noreferrer">Windows client ↗</a>
+          <a href="https://www.foxwq.com/soft/app.html?lang=en" target="_blank" rel="noopener noreferrer">Mobile app ↗</a>
+        </div>
+        <form data-record>
+          <label>Fox game link or ID<input required type="text" maxlength="2000" placeholder="https://h5.foxwq.com/…"></label>
+          <button class="pandanet-primary" type="submit">Load game</button>
+        </form>
+        <button type="button" id="fox-latest">Browse recent Fox games</button>
+        <p data-feedback role="status"></p>
+        <div id="fox-recent" class="record-list"></div>
+      </div>
+    </div>
+  </main>
+  <main id="wbaduk" class="online-provider record-provider" hidden aria-labelledby="wbaduk-title">
+    <header class="pandanet-heading"><h1 id="wbaduk-title">WBaduk</h1></header>
+    <div class="server-layout">
+      <div class="pandanet-card">
+        <h2>Play on WBaduk</h2>
+        <p>On Windows, choose WBaduk in the OpenGo launcher to open your installed client. Save your game as NGF or SGF, then choose the file here to replay it or convert it to SGF.</p>
+        <div class="pandanet-actions">
+          <a href="http://www.wbaduk.com/" rel="noopener noreferrer" target="_blank">WBaduk site (HTTP) ↗</a>
+          <a href="https://apps.apple.com/us/app/wbaduk/id449564651" rel="noopener noreferrer" target="_blank">iPhone and iPad ↗</a>
+        </div>
+        <p>The WBaduk website uses an unencrypted connection. Use the installed app for sign-in.</p>
+      </div>
+    </div>
+  </main>
+  <main id="goquest" class="online-provider record-provider" hidden aria-labelledby="goquest-title">
+    <header class="pandanet-heading"><h1 id="goquest-title">GoQuest</h1></header>
+    <div class="server-layout">
+      <div class="pandanet-card">
+        <h2>Play 9×9 or 13×13</h2>
+        <p>Play in GoQuest. Share a finished game from the app, then paste the public record link or the SGF text here.</p>
+        <div class="pandanet-actions">
+          <a href="https://apps.apple.com/us/app/goquest/id834841918" target="_blank" rel="noopener noreferrer">App Store ↗</a>
+          <a href="https://play.google.com/store/apps/details?id=fm.wars.goquest" target="_blank" rel="noopener noreferrer">Google Play ↗</a>
+        </div>
+        <form data-record>
+          <label>GoQuest link, ID or SGF<textarea rows="3" required maxlength="1000000" placeholder="https://kifu.questgames.net/go/…"></textarea></label>
+          <label>Komi if missing from shared link<input id="quest-komi" type="number" min="-100" max="100" step="0.5" value="7" required></label>
+          <button type="submit" class="pandanet-primary">Load game</button>
+        </form>
+        <p data-feedback role="status"></p>
+      </div>
+    </div>
+  </main>
+  <main id="dragon" class="online-provider record-provider" hidden aria-labelledby="dragon-title">
+    <header class="pandanet-heading">
+      <h1 id="dragon-title">Dragon Go Server</h1>
+      <a href="https://www.dragongoserver.net/" target="_blank" rel="noopener noreferrer">Open DGS ↗</a>
+    </header>
+    <div class="server-layout">
+      <div class="pandanet-card">
+        <h2>Correspondence</h2>
+        <p id="dgs-message" role="status"></p>
+        <p id="dgs-error" role="alert"></p>
+        <form id="dgs-find">
+          <label>Game number or link<input id="dgs-id" required maxlength="2000" placeholder="e.g. 557175"></label>
+          <button type="submit" class="pandanet-primary">Open game</button>
+        </form>
+        <form id="dgs-login">
+          <label>DGS handle<input id="dgs-user" required maxlength="80" autocomplete="username"></label>
+          <label>Password<input id="dgs-password" type="password" required maxlength="256" autocomplete="current-password"></label>
+          <button type="submit">Sign in to DGS</button>
+        </form>
+        <div id="dgs-account" hidden>
+          <strong id="dgs-name"></strong>
+          <div class="pandanet-actions">
+            <select aria-label="Game list" id="dgs-view"><option value="status">My turns</option><option value="running">Running</option><option value="finished">Finished</option></select>
+            <button id="dgs-refresh" type="button">Refresh</button>
+            <button id="dgs-logout" type="button">Sign out</button>
+          </div>
+          <div id="dgs-games" class="record-list"></div>
+        </div>
+      </div>
+      <div id="dgs-record" class="pandanet-card" hidden>
+        <h2 id="dgs-title"></h2>
+        <p id="dgs-details"></p>
+        <canvas id="dgs-board" aria-label="Dragon Go Server board"></canvas>
+        <form id="dgs-play" hidden>
+          <label>Move or pass<input id="dgs-move" required placeholder="D4 or pass" maxlength="4" autocomplete="off"></label>
+          <button type="submit">Confirm move…</button>
+        </form>
+        <div class="pandanet-actions">
+          <button class="pandanet-primary" type="button" id="dgs-review" hidden>Review in Studio</button>
+          <a id="dgs-site" target="_blank" rel="noopener noreferrer">View on DGS ↗</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <main id="tygem" class="online-provider record-provider" hidden aria-labelledby="tygem-title">
     <header class="pandanet-heading">
       <h1 id="tygem-title">Tygem</h1>
       <a href="https://m.tygem.com/notice/notice_view.html?seq=4995" rel="noopener noreferrer" target="_blank">Game room guide ↗</a>
@@ -447,7 +551,7 @@
       </div>
       <div id="tygem-frame"></div>
     </section>
-    <div class="tygem-layout">
+    <div class="server-layout">
       <section class="pandanet-card" aria-labelledby="tygem-play">
         <h2 id="tygem-play">Play or watch</h2>
         <p>Match on Tygem’s official site. If a room is already open, switch to that tab to keep your connection.</p>
@@ -759,11 +863,11 @@
     </section>
   </main>
 
-  <input id="file-picker" type="file" accept=".gib,.sgf,.sgfs,application/x-go-sgf,text/plain" multiple hidden>
+  <input id="file-picker" type="file" accept=".gib,.ngf,.sgf,.sgfs,application/x-go-sgf,text/plain" multiple hidden>
   <dialog id="dialog" aria-labelledby="dialog-title"><form id="dialog-form" method="dialog"><header><h2 id="dialog-title"></h2><button value="cancel" formnovalidate aria-label="Close dialog" title="Close">×</button></header>
     <div id="dialog-fields"></div><footer><button value="cancel" formnovalidate>Cancel</button><button id="dialog-submit" class="primary" value="apply">Apply</button></footer>
   </form></dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
-  <div id="drop-overlay" hidden><strong>Drop SGF or GIB files to open</strong></div>
+  <div id="drop-overlay" hidden><strong>Drop SGF, GIB or NGF files to open</strong></div>
 </body>
 </html>

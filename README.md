@@ -1,6 +1,6 @@
 # GoBan Studio
 
-GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, KGS, Tygem guest viewing and game record import, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
+GoBan Studio is a local Go player and SGF editor with Pandanet, Online Go Server (OGS), PlayOK, KGS, Tygem guest viewing, DGS correspondence, Fox, WBaduk and GoQuest game record import, and KataGo analysis. The editor runs in your browser and the server listens on your own computer.
 
 ## Launch
 
@@ -63,6 +63,28 @@ To play, choose **Sign in on Tygem** and select the Google G on Tygem’s site. 
 For completed games, choose or drop one or more saved GIB or SGF files on the Tygem screen. Pick a record, check the final board and select **Review in Studio** or **Save SGF**. GIB import reads the played line, including Tygem handicap placement, player names, ranks, date, komi and supported results. The default is 19×19 with Korean rules. Select the correct board size for smaller GIB records. If komi is missing the importer assumes 6.5 for an even game and 0 for handicap. Check game information in Studio before relying on estimates. Legacy Korean and Chinese files are supported. Settings lets you choose a fallback encoding.
 
 The general **Open** button and drag-and-drop in Studio also accept 19×19 GIB records. They save as SGF. Keep the original GIB for proprietary data such as chat or timing details.
+
+## Online play and game records
+
+Choose a server in **Online play**. Only OGS, Pandanet, KGS and PlayOK participate in the shared Automatch feature. Each external service controls its own accounts, availability and rules. Use AI review after the game ends.
+
+| Server | How to play | How to review |
+| --- | --- | --- |
+| Fox Weiqi | Use the [official client](https://www.foxwq.com/soft/foreign.html?lang=en). | Choose **Browse recent Fox games**, enter a public Fox share link or game ID, or open a local SGF. |
+| Tygem | Sign in on Tygem and open its game room. **Watch here** loads its guest lobby. | Drop a GIB or SGF into the Tygem panel. |
+| OGS | Sign in or watch as a guest inside Studio. | Open the finished game in Studio. |
+| Pandanet | Choose guest viewing or sign in. The native IGS connection uses plaintext and requires your explicit acknowledgement before password sign-in. | Open a completed game in Studio. |
+| KGS | Sign in with a KGS account, or open the linked browser client. | Choose review or SGF download after play. |
+| WBaduk | Use the installed WBaduk client. The public website currently uses HTTP. Use the installed client for authentication. | Drop NGF or SGF files into WBaduk. Check the board and komi before review. |
+| GoQuest | Use the official [iOS](https://apps.apple.com/us/app/goquest/id834841918) or [Android](https://play.google.com/store/apps/details?id=fm.wars.goquest) app. | Paste a public kifu.questgames.net game link, paste SGF text or open an SGF. If the link expired, use a saved record. For links missing komi, verify the editable default of 7. |
+| Dragon Go Server | Use a DGS handle for correspondence turns or visit DGS for challenges, handicap setup and scoring. | Open a public game number or DGS link. Review is available on finished records. |
+| PlayOK | Open the guest lobby or sign in, then select a table. | Review the finished game or save an SGF. |
+
+Fox, WBaduk and GoQuest accounts stay in their respective clients. On Windows, the launcher buttons open a local file picker for the Fox and WBaduk applications. Choose the installed executable and check the path before confirming. OpenGo does not install these third-party clients.
+
+The DGS integration uses the [Quick Suite](https://www.dragongoserver.net/faq.php?cat=215&read=t) over HTTPS. The session is held in memory. Use **Refresh** to check for turns. For an ordinary game where it is your turn, choose a point or enter a coordinate, check the confirmation and send the move. If the network fails during submission, verify the current game on DGS before retrying. Private notes and conditional moves are excluded from imported records.
+
+For local game files, choose multiple records to switch between them. **Save SGF** exports a portable copy. Keep the original files for information such as chat that may not convert. Public game links contact the named service. Local file review works offline.
 
 ## Edit and review
 

@@ -361,25 +361,36 @@ dialog footer { justify-content: end; border-top: 1px solid var(--line); }
 #pandanet-shared { margin-top: 16px; max-width: 750px; }
 .online-error { color: var(--blunder); }
 
-.tygem-layout { display: grid; grid-template-columns: minmax(270px, 2fr) minmax(420px, 3fr); gap: 18px; align-items: start; }
-#tygem .pandanet-card { line-height: 1.55; overflow-wrap: anywhere; }
-#tygem .pandanet-actions { margin: 12px 0 4px; gap: 8px 14px; }
-#tygem a, #tygem summary { color: var(--green-ink); text-underline-offset: 3px; }
-#tygem summary { padding-inline: 0; white-space: normal; }
-#tygem details, #tygem-preview { padding-top: 12px; margin: 16px 0 0; border-top: 1px solid var(--line); }
-#tygem-error { color: var(--blunder); }
-#tygem p:empty { display: none; }
-#tygem-drop.dragging { outline: 2px dashed var(--focus); background: var(--soft-green); }
-#tygem-preview { display: grid; grid-template-columns: minmax(115px, 1fr) minmax(210px, 2fr); gap: 16px; align-items: center; }
-#tygem-board { width: min(100%, 220px); margin-block: 0; }
-@media (max-width: 820px) { .tygem-layout { grid-template-columns: 1fr; } }
-@media (max-width: 460px) { #tygem-preview { grid-template-columns: 1fr; } }
+.server-layout { display: grid; grid-template-columns: minmax(270px, 2fr) minmax(420px, 3fr); gap: 18px; align-items: start; }
+.record-provider .pandanet-card { line-height: 1.55; overflow-wrap: anywhere; }
+.record-provider .pandanet-actions { margin: 12px 0 4px; gap: 8px 14px; }
+.record-provider a, .record-provider summary { color: var(--green-ink); text-underline-offset: 3px; }
+.record-provider summary { padding-inline: 0; white-space: normal; }
+.record-provider details, .record-provider [id$="-preview"] { padding-top: 12px; margin: 16px 0 0; border-top: 1px solid var(--line); }
+.record-provider [id$="-error"] { color: var(--blunder); }
+.record-provider p:empty { display: none; }
+.record-provider [id$="-drop"].dragging { outline: 2px dashed var(--focus); background: var(--soft-green); }
+.record-provider [id$="-preview"] { display: grid; grid-template-columns: minmax(115px, 1fr) minmax(210px, 2fr); gap: 16px; align-items: center; }
+.record-provider [id$="-board"] { width: min(100%, 220px); margin-block: 0; }
+@media (max-width: 820px) { .server-layout { grid-template-columns: 1fr; } }
+@media (max-width: 460px) { .record-provider [id$="-preview"] { grid-template-columns: 1fr; } }
 #tygem-watch { margin-bottom: 18px; }
 #tygem-watch .pandanet-actions { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 #tygem-close { margin-inline-start: auto; }
 #tygem-frame iframe { display: block; width: 100%; height: max(510px, calc(100dvh - 98px)); border: 1px solid var(--line); border-radius: 8px; background: white; }
-#tygem-list-field, #tygem-list { max-width: 100%; min-width: 0; }
-#tygem-list-field { flex: 1 1 145px; }
-#tygem :is(#tygem-choose, #tygem-embed, #tygem-close, #tygem-download) { border-color: var(--line); }
-#tygem .pandanet-primary:not(:disabled):hover { background: var(--green-ink); }
-#tygem [role="alert"] { color: var(--blunder); }
+.record-provider [id$="-list-field"], .record-provider [id$="-list"] { max-width: 100%; min-width: 0; }
+.record-provider [id$="-list-field"] { flex: 1 1 145px; }
+.record-provider :is([id$="-choose"], #tygem-embed, #tygem-close, [id$="-download"]) { border-color: var(--line); }
+.record-provider .pandanet-primary:not(:disabled):hover { background: var(--green-ink); }
+.record-provider [role="alert"] { color: var(--blunder); }
+.record-provider [id$="-preview"] > div { min-width: 0; }
+.record-provider form { margin-block: 16px; }
+.record-provider textarea { width: 100%; resize: vertical; min-height: 72px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); padding: 8px; }
+.record-provider form button, .record-provider #fox-latest { border-color: var(--line); }
+.record-provider [data-feedback] { font-size: 13px; }
+.record-list { display: grid; max-height: 40vh; overflow: auto; }
+.record-list button { border-radius: 0; border-bottom: 1px solid var(--line); text-align: start; padding: 10px 4px; white-space: normal; }
+.record-list small { display: block; color: var(--muted); }
+#dragon #dgs-board { width: min(100%, 540px); margin: 12px auto; aspect-ratio: 1; }
+#dragon #dgs-error { color: var(--blunder); }
+.record-provider .pandanet-heading { flex-wrap: wrap; }

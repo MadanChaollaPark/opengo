@@ -16,6 +16,8 @@ const engineSetup = require('./setup');
 const { fetchSgf, ImportError } = require('./fetch-sgf');
 const { PandanetSession, PandanetError } = require('./pandanet');
 const { OnlineError } = require('./online-transport');
+const { DragonSession } = require('./dragon');
+const { latestFoxGames, publicRecord } = require('./fox');
 const { OgsSession } = require('./ogs');
 const { PlayOkSession } = require('./playok');
 const { KgsSession } = require('./kgs');
@@ -251,6 +253,7 @@ async function handleFiles(req, res, url, writes) {
 }
 
 function createServer({
+  dragon = new DragonSession(),
   pandanet = new PandanetSession(), ogs = new OgsSession(), playok = new PlayOkSession(), kgs = new KgsSession(),
 } = {}) {
   let settings = loadSettings();
@@ -365,6 +368,15 @@ function createServer({
       }
       if (shuttingDown) throw new HttpError(503, 'GoBan Studio is shutting down.');
       switch (url.pathname) {
+        case '/api/dragon':
+          if (method === 'POST') return json(res, 200, await dragon.action(await readJson(req)));
+          break;
+        case '/api/record':
+          if (method === 'GET') return json(res, 200, await publicRecord(url.searchParams.get('site'), url.searchParams.get('id')));
+          break;
+        case '/api/fox':
+          if (method === 'GET') return json(res, 200, { games: await latestFoxGames() });
+          break;
         case '/api/pandanet':
           if (method === 'GET') return json(res, 200, pandanet.snapshot());
           if (method === 'POST') {
@@ -490,6 +502,7 @@ function createServer({
 
   async function close() {
     shuttingDown = true;
+    dragon.disconnect();
     pandanet.disconnect();
     ogs.disconnect();
     playok.disconnect();

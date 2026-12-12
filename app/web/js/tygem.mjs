@@ -1,3 +1,4 @@
+import { parseNgf } from './ngf.mjs';
 import { fixedHandicap, writePoint } from './coordinates.mjs';
 import { makeNode, parseSgfBytes } from './sgf.mjs';
 
@@ -86,8 +87,10 @@ export function parseGib(text, size = 19) {
 
 export async function readGameFile(file, { fallbackEncoding = '', size = 19 } = {}) {
   const gib = /\.gib$/i.test(file.name);
-  if (gib && file.size > 8 * 1024 * 1024) throw new Error('GIB file exceeds 8 MB.');
+  const ngf = /\.ngf$/i.test(file.name);
+  if ((gib || ngf) && file.size > 8 * 1024 * 1024) throw new Error('Game file exceeds 8 MB.');
   const input = new Uint8Array(await file.arrayBuffer());
+  if (ngf) return { roots: [parseNgf(input, fallbackEncoding)], filename: file.name.replace(/\.ngf$/i, '.sgf') };
   if (!gib) return { roots: parseSgfBytes(input, { fallbackEncoding }), filename: file.name };
   return { roots: [parseGib(decodeGib(input, fallbackEncoding), size)], filename: file.name.replace(/\.gib$/i, '.sgf') };
 }
